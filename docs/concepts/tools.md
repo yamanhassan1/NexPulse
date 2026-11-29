@@ -39,7 +39,7 @@ the [Glossary](./glossary.md).
 - **Why:** Minimal and familiar. Express 5 handles rejected promises from async
   handlers by passing them to error middleware instead of leaving the request
   hanging.
-- **Where:** Gateway and all four backend services.
+- **Where:** Gateway and all five backend services.
 - **Trade-off:** Express 5 is newer, so a few older middleware packages are not
   fully compatible.
 

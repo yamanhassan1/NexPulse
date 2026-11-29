@@ -1,9 +1,10 @@
 # API Reference
 
 The public API is the gateway at `http://localhost:8000` in development. All
-four backend services are internal and should not be called directly.
+five backend services are internal and should not be called directly.
 
-All request and response bodies are JSON. Errors use:
+Request and response bodies are JSON except for the streamed AI endpoint.
+Errors use:
 
 ```json
 { "message": "A short, human-readable reason" }
@@ -16,10 +17,12 @@ flowchart LR
     C["Client"] -->|"/api/auth/*"| G["Gateway :8000"]
     C -->|"/api/project/*"| G
     C -->|"/api/file/*"| G
+    C -->|"/api/ai/*"| G
     C -->|"/api/me"| G
     G -->|"proxy"| A["Auth :8001"]
     G -->|"protect + proxy"| P["Project :8002"]
     G -->|"protect + proxy"| F["File :8003"]
+    G -->|"protect + stream proxy"| I["AI :8004"]
     G -->|"local"| M["/api/me"]
 ```
 
@@ -39,6 +42,26 @@ Protected endpoints return `401` when the cookie is missing or the session is
 unknown, and `503` when Redis cannot be reached.
 
 ## Gateway endpoints
+
+### `POST /api/ai/chat`
+
+Streams an assistant response as Server-Sent Events. The signed-in user's
+project context and recent conversation are sent in the request body.
+
+**Request body**
+
+```json
+{
+  "projectId": "<project-id>",
+  "message": "Explain this project",
+  "history": [{ "role": "user", "content": "..." }]
+}
+```
+
+The stream emits `start`, `message`, tool activity, `done`, or `error` events.
+The internal AI service defaults to port `8004` (`AI_SERVICE` can override it).
+Configure `OPENROUTER_API_KEY` in the AI service environment to enable model
+requests.
 
 ### `GET /`
 

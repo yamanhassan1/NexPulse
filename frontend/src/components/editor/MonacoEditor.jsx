@@ -136,6 +136,7 @@ function MonacoEditor({
   onChange,
   onCursorChange,
   onSelectionChange,
+  onEditorContextChange,
   projectEntries = [],
 }) {
   const { theme } = useTheme()
@@ -145,6 +146,7 @@ function MonacoEditor({
   const kindMapRef = useRef(null)
   const onCursorChangeRef = useRef(onCursorChange)
   const onSelectionChangeRef = useRef(onSelectionChange)
+  const onEditorContextChangeRef = useRef(onEditorContextChange)
   const onChangeRef = useRef(onChange)
   const themeRef = useRef(theme)
   const settingsRef = useRef(settings)
@@ -171,6 +173,10 @@ function MonacoEditor({
   useEffect(() => {
     onSelectionChangeRef.current = onSelectionChange
   }, [onSelectionChange])
+
+  useEffect(() => {
+    onEditorContextChangeRef.current = onEditorContextChange
+  }, [onEditorContextChange])
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -286,25 +292,44 @@ function MonacoEditor({
     editorEventDisposablesRef.current.forEach((disposable) => disposable?.dispose?.())
     editorEventDisposablesRef.current = []
 
-    editorEventDisposablesRef.current.push(
-      editor.onDidChangeCursorPosition((event) => {
-        onCursorChangeRef.current?.({ line: event.position.lineNumber, column: event.position.column })
-      }),
-    )
+    const reportEditorContext = () => {
+      const model = editor.getModel()
+      const selection = editor.getSelection()
+      const cursor = editor.getPosition()
+      const cursorContext = cursor
+        ? { line: cursor.lineNumber, column: cursor.column }
+        : null
+      const selectedText = model && selection ? model.getValueInRange(selection) : ""
+      const start = selection?.getStartPosition()
+      const end = selection?.getEndPosition()
+      const length =
+        model && selection
+          ? Math.abs(
+              model.getOffsetAt(selection.getEndPosition()) -
+                model.getOffsetAt(selection.getStartPosition()),
+            )
+          : 0
+
+      if (cursorContext) onCursorChangeRef.current?.(cursorContext)
+      onSelectionChangeRef.current?.(length)
+      onEditorContextChangeRef.current?.({
+        cursor: cursorContext,
+        selection:
+          selectedText && start && end
+            ? {
+                text: selectedText.slice(0, 4000),
+                range: {
+                  start: { line: start.lineNumber, column: start.column },
+                  end: { line: end.lineNumber, column: end.column },
+                },
+              }
+            : null,
+      })
+    }
 
     editorEventDisposablesRef.current.push(
-      editor.onDidChangeCursorSelection((event) => {
-        const selection = event.selection
-        if (!selection) {
-          onSelectionChangeRef.current?.(0)
-          return
-        }
-        const model = editor.getModel()
-        const length = model
-          ? Math.abs(model.getOffsetAt(selection.getEndPosition()) - model.getOffsetAt(selection.getStartPosition()))
-          : 0
-        onSelectionChangeRef.current?.(length)
-      }),
+      editor.onDidChangeCursorPosition(reportEditorContext),
+      editor.onDidChangeCursorSelection(reportEditorContext),
     )
   }, [])
 

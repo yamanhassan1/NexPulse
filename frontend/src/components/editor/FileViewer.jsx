@@ -6,7 +6,7 @@ import { formatBytes } from "../../utils/formatCode"
 import { DEFAULT_SETTINGS } from "../../utils/editorSettings"
 
 /** Images and other binaries are fetched as a blob so the cookie is sent. */
-function BinaryPreview({ file }) {
+function BinaryPreview({ file, projectId }) {
   const [url, setUrl] = useState("")
   const [error, setError] = useState("")
   const contentType = file.contentType || ""
@@ -18,7 +18,7 @@ function BinaryPreview({ file }) {
     let cancelled = false
     let objectUrl = ""
 
-    getRawFile(file._id)
+    getRawFile(file._id, projectId)
       .then((blob) => {
         if (cancelled) return
         objectUrl = URL.createObjectURL(blob)
@@ -35,7 +35,7 @@ function BinaryPreview({ file }) {
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [file._id])
+  }, [file._id, projectId])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto px-6 py-8">
@@ -81,6 +81,7 @@ function FileViewer({
   value = "",
   onChange,
   preview = false,
+  readOnly = false,
   status = "ready",
   error = "",
   language = "plain",
@@ -94,6 +95,7 @@ function FileViewer({
   filePath = "",
   eol = "LF",
   projectId = "",
+  onEditorContextChange,
 }) {
   const name = file?.name ?? ""
 
@@ -118,7 +120,7 @@ function FileViewer({
   }
 
   if (file?.encoding === "base64") {
-    return <BinaryPreview file={file} />
+    return <BinaryPreview file={file} projectId={projectId} />
   }
 
   return (
@@ -137,8 +139,9 @@ function FileViewer({
       filePath={filePath}
       eol={eol}
       projectId={projectId}
-      readOnly={preview}
+      readOnly={preview || readOnly}
       ariaLabel={preview ? `Preview of ${name}` : `Contents of ${name}`}
+      onEditorContextChange={onEditorContextChange}
     />
   )
 }

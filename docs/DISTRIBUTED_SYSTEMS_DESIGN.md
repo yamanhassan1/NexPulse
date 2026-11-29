@@ -2,7 +2,7 @@
 
 ## 1. Architecture Overview
 
-NexPulse runs as an API Gateway (`backend/gateway`) fronting internal Express microservices (`auth`, `project`, `file`) over loopback/private networking, backed by MongoDB and Redis.
+NexPulse runs as an API Gateway (`backend/gateway`) fronting internal Express microservices (`auth`, `project`, `file`, `ai`) over loopback/private networking, backed by MongoDB and Redis.
 
 ```
 Browser (SPA)
@@ -12,7 +12,8 @@ Gateway (1..N replicas) ──► Redis (Sessions, Rate Limits, Project Cache, Q
    │  x-internal-secret + x-user-id + x-request-id
    ├──► Auth Service    ──► MongoDB + Firebase Admin
    ├──► Project Service ──► MongoDB + File Service
-   └──► File Service (1..N replicas) ──► MongoDB + Redis Quota Lock
+   ├──► File Service (1..N replicas) ──► MongoDB + Redis Quota Lock
+   └──► AI Service ──► OpenRouter + File Service
 ```
 
 ---
@@ -47,12 +48,26 @@ Implemented in `backend/shared/src/redis/distributedLock.js` and wired into `cre
 
 ---
 
-## 4. Future AI Service Integration Boundary (Design Only)
+## 4. AI Service Integration
 
-`backend/services/ai` is currently an unreferenced placeholder copy of `services/file` and is **not routed by the gateway**. Before enabling AI features:
+The AI service is mounted at `/api/ai` behind the gateway's `protect` and
+`csrfGuard` middleware. It sends its response as SSE through a streaming proxy,
+and accesses project files through the file service using the authenticated
+`x-user-id`. The AI service defaults to port `8004`; configure
+`OPENROUTER_API_KEY` only in its backend environment, never in `VITE_*`.
 
-1. **Gateway Route**: Mount `/api/ai` behind `protect`, `csrfGuard`, and a dedicated Redis token-bucket AI rate limiter with `>= 60s` proxy timeout.
-2. **Internal Auth**: Enforce `internalAuth` (`x-internal-secret`) and `assertInternalSecret("ai")` on the AI service.
-3. **Credentials**: Keep LLM provider API keys exclusively in `backend/services/ai/.env` (never `VITE_*`).
-4. **Streaming & Cancellation**: Stream via SSE / chunked `ReadableStream` and wire `req.on("close", () => abortController.abort())` to cancel upstream provider calls on client disconnect.
-5. **Budgets & Context Authorization**: Enforce per-user daily token/request budgets in Redis and fetch project files only via `file` service using the authenticated `x-user-id` (preventing cross-tenant prompt injection/exfiltration).
+Ask mode is read-only. Build and Agent can create bounded proposals, but file
+changes require explicit approval; deletion requires separate confirmation, and
+applied proposals support guarded rollback. Conversations and proposal history
+are stored per user and project. The service caps chat input at 4,000
+characters, tool calls by mode, project-tree results at 2,000 nodes, and file
+service calls at 20 seconds; SSE progress includes task correlation and a Stop
+control. Conversation history is paginated and supports rename/delete; turn IDs
+make completed requests replayable without duplicating proposals. Redis-backed
+per-user hourly request limits and daily token/cost budgets fail closed if Redis
+is unavailable.
+
+Daily budget defaults are 250,000 tokens and USD 1.00 per user, reset at UTC
+midnight. Because provider rates vary, configure the input/output cost-per-1k
+token estimates to match the selected model. The integration still requires
+live provider and staging verification.

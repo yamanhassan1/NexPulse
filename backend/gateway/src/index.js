@@ -39,6 +39,7 @@ const allowedOrigins = (() => {
 const authService = process.env.AUTH_SERVICE || "http://localhost:8001";
 const projectService = process.env.PROJECT_SERVICE || "http://localhost:8002";
 const fileService = process.env.FILE_SERVICE || "http://localhost:8003";
+const aiService = process.env.AI_SERVICE || "http://localhost:8004";
 
 const app = express();
 
@@ -99,6 +100,12 @@ app.use(
   express.json({ limit: "25mb" }),
   proxyWithHeader(fileService, { timeoutMs: 60000 }),
 );
+app.use(
+  "/api/ai",
+  protect,
+  express.json({ limit: "64kb" }),
+  proxyWithHeader(aiService, { timeoutMs: 180000, stream: true }),
+);
 
 app.get("/api/me", protect, getCurrentUser);
 
@@ -127,7 +134,7 @@ const server = app.listen(port, () => {
   console.log(`gateway running at ${port}`);
 });
 
-configureServerTimeouts(server, { requestTimeoutMs: 65000 });
+configureServerTimeouts(server, { requestTimeoutMs: 180000 });
 setupGracefulShutdown({
   label: "gateway",
   server,

@@ -46,6 +46,7 @@ const readStoredSession = (projectId) => {
 const emptyBuffer = (status = "loading") => ({
   value: "",
   saved: "",
+  sourceRevision: "",
   status,
   error: "",
 })
@@ -67,6 +68,7 @@ export function useFileTabs({ projectId, pushToast }) {
   const sessionRef = useRef(session)
   const loadingRef = useRef(new Set())
   const loadAbortRef = useRef(new Map())
+  const loadPromiseRef = useRef(new Map())
   const saveTimersRef = useRef(new Map())
   const closedRef = useRef([])
   const mountedRef = useRef(true)
@@ -82,41 +84,54 @@ export function useFileTabs({ projectId, pushToast }) {
   const getBuffer = useCallback((id) => buffersRef.current[id] ?? null, [])
 
   const load = useCallback(async (id) => {
-    if (!id || loadingRef.current.has(id)) return
+    if (!id) return null
+    const pendingLoad = loadPromiseRef.current.get(id)
+    if (pendingLoad) return pendingLoad
     loadingRef.current.add(id)
     const controller = new AbortController()
     loadAbortRef.current.set(id, controller)
 
-    try {
-      const data = await getFile(id, { signal: controller.signal })
-      if (!mountedRef.current) return
-      const text = typeof data?.content === "string" ? data.content : ""
-      setBuffers((current) => ({
-        ...current,
-        [id]: { value: text, saved: text, status: "ready", error: "" },
-      }))
-    } catch (error) {
-      if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED" || !mountedRef.current) {
-        return
-      }
-      console.error(`[file] ${error.message}`)
-      const missing = error.response?.status === 404
-      setBuffers((current) => ({
-        ...current,
-        [id]: {
+    const pending = (async () => {
+      try {
+        const data = await getFile(id, { projectId, signal: controller.signal })
+        if (!mountedRef.current) return null
+        const text = typeof data?.content === "string" ? data.content : ""
+        const nextBuffer = {
+          value: text,
+          saved: text,
+          sourceRevision: data?.sourceRevision || "",
+          status: "ready",
+          error: "",
+        }
+        buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+        setBuffers((current) => ({ ...current, [id]: nextBuffer }))
+        return data
+      } catch (error) {
+        if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED" || !mountedRef.current) {
+          return null
+        }
+        console.error(`[file] ${error.message}`)
+        const missing = error.response?.status === 404
+        const nextBuffer = {
           value: "",
           saved: "",
           status: "error",
           error: missing
             ? "This file no longer exists."
             : "Could not open this file. Check your connection.",
-        },
-      }))
-    } finally {
-      loadingRef.current.delete(id)
-      loadAbortRef.current.delete(id)
-    }
-  }, [])
+        }
+        buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+        setBuffers((current) => ({ ...current, [id]: nextBuffer }))
+        return null
+      } finally {
+        loadingRef.current.delete(id)
+        loadAbortRef.current.delete(id)
+        loadPromiseRef.current.delete(id)
+      }
+    })()
+    loadPromiseRef.current.set(id, pending)
+    return pending
+  }, [projectId])
 
   // Restored tabs start as "loading". Fetching happens in a promise callback,
   // so nothing is set synchronously inside the effect.
@@ -134,7 +149,7 @@ export function useFileTabs({ projectId, pushToast }) {
   const saveNow = useCallback(
     async (id, { pruneAfterSave = false } = {}) => {
       const buffer = buffersRef.current[id]
-      if (!buffer || buffer.status === "loading" || buffer.status === "error") return
+      if (!buffer || buffer.status === "loading" || buffer.status === "error" || buffer.status === "conflict") return
       if (buffer.value === buffer.saved) {
         if (pruneAfterSave) {
           setBuffers((current) => {
@@ -155,7 +170,11 @@ export function useFileTabs({ projectId, pushToast }) {
       }
 
       try {
-        await updateFile(id, { content: text })
+        const result = await updateFile(id, {
+          projectId,
+          content: text,
+          ...(buffer.sourceRevision ? { baseRevision: buffer.sourceRevision } : {}),
+        })
         if (!mountedRef.current) return
         setBuffers((current) => {
           if (!current[id]) return current
@@ -170,6 +189,7 @@ export function useFileTabs({ projectId, pushToast }) {
             [id]: {
               ...latest,
               saved: text,
+              sourceRevision: result?.sourceRevision || latest.sourceRevision,
               // If the user kept typing during the request, stay dirty.
               status: latest.value === text ? "saved" : "dirty",
             },
@@ -189,7 +209,7 @@ export function useFileTabs({ projectId, pushToast }) {
         pushToast("Could not save your changes.", { variant: "error" })
       }
     },
-    [pushToast],
+    [projectId, pushToast],
   )
 
   const scheduleSave = useCallback(
@@ -219,12 +239,17 @@ export function useFileTabs({ projectId, pushToast }) {
       aborts.forEach((controller) => controller.abort())
       aborts.clear()
       Object.entries(buffersRef.current).forEach(([id, buffer]) => {
-        if (buffer.status !== "loading" && buffer.status !== "error" && buffer.value !== buffer.saved) {
-          updateFile(id, { content: buffer.value }).catch(() => {})
+        if (
+          buffer.status !== "loading" &&
+          buffer.status !== "error" &&
+          buffer.status !== "conflict" &&
+          buffer.value !== buffer.saved
+        ) {
+          updateFile(id, { projectId, content: buffer.value }).catch(() => {})
         }
       })
     }
-  }, [])
+  }, [projectId])
 
   // A reload inside the autosave window would otherwise silently drop the
   // newest keystrokes, so ask the browser to confirm while anything is dirty.
@@ -407,6 +432,141 @@ export function useFileTabs({ projectId, pushToast }) {
     [scheduleSave],
   )
 
+  const removeDeletedFile = useCallback(
+    (id) => {
+      if (!id) return true
+      const buffer = buffersRef.current[id]
+      if (buffer && buffer.value !== buffer.saved) return false
+
+      const target = sessionRef.current.tabs.find((tab) => tab.id === id)
+      const timer = saveTimersRef.current.get(id)
+      if (timer) {
+        clearTimeout(timer)
+        saveTimersRef.current.delete(id)
+      }
+      loadAbortRef.current.get(id)?.abort()
+      loadAbortRef.current.delete(id)
+      if (target) {
+        disposeMonacoModel(projectId, target.relPath)
+        closedRef.current = [...closedRef.current.slice(-19), target]
+      }
+
+      const nextBuffers = { ...buffersRef.current }
+      delete nextBuffers[id]
+      buffersRef.current = nextBuffers
+      setBuffers(nextBuffers)
+      setSession((current) => {
+        const index = current.tabs.findIndex((tab) => tab.id === id)
+        if (index === -1) return current
+        const tabs = current.tabs.filter((tab) => tab.id !== id)
+        const activeId =
+          current.activeId === id ? tabs[Math.min(index, tabs.length - 1)]?.id ?? null : current.activeId
+        return { tabs, activeId }
+      })
+      return true
+    },
+    [projectId],
+  )
+
+  const syncRemoteChanges = useCallback(
+    async (changes = [], contextSnapshot = null) => {
+      const markConflict = (id, current, message) => {
+        const timer = saveTimersRef.current.get(id)
+        if (timer) {
+          clearTimeout(timer)
+          saveTimersRef.current.delete(id)
+        }
+        const nextBuffer = { ...current, status: "conflict", error: message }
+        buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+        setBuffers((all) => ({ ...all, [id]: nextBuffer }))
+      }
+
+      for (const change of changes) {
+        const id = change.fileId
+        if (id && change.relPath) {
+          setSession((current) => ({
+            ...current,
+            tabs: current.tabs.map((tab) =>
+              tab.id === id
+                ? { ...tab, name: change.name || change.relPath.split("/").at(-1), relPath: change.relPath }
+                : tab,
+            ),
+          }))
+        }
+        if (change.operation === "delete_file") {
+          if (!removeDeletedFile(id)) {
+            markConflict(id, buffersRef.current[id], "This file was deleted while it had unsaved editor changes.")
+            pushToast("The file was deleted, but its unsaved editor buffer was preserved.", {
+              variant: "error",
+            })
+          }
+          continue
+        }
+        if (change.operation === "create_file" && id && change.relPath) {
+          const name = change.name || change.relPath.split("/").at(-1)
+          if (!buffersRef.current[id]) {
+            const nextBuffer = emptyBuffer()
+            buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+            setBuffers((current) =>
+              current[id] ? current : { ...current, [id]: nextBuffer },
+            )
+          }
+          setSession((current) => ({
+            ...current,
+            tabs: current.tabs.some((tab) => tab.id === id)
+              ? current.tabs.map((tab) =>
+                  tab.id === id ? { ...tab, name, relPath: change.relPath } : tab,
+                )
+              : [...current.tabs, { id, name, relPath: change.relPath }],
+            activeId: id,
+          }))
+          const loadedFile = await load(id)
+          if (!loadedFile) {
+            pushToast("The file was created, but its editor content could not be loaded. Retry opening it.", {
+              variant: "error",
+            })
+          }
+          continue
+        }
+        if (!id || !["update_file", "restore_file"].includes(change.operation)) continue
+        if (!buffersRef.current[id]) continue
+
+        try {
+          const file = await getFile(id, { projectId })
+          const current = buffersRef.current[id]
+          if (!current) continue
+          const matchesApprovalBuffer =
+            contextSnapshot?.fileId === id && current.value === contextSnapshot.content
+          if (current.value !== current.saved && !matchesApprovalBuffer) {
+            markConflict(id, current, "AI changes were applied while newer local edits existed.")
+            pushToast("AI changes were applied, but your newer local edits were preserved.", {
+              variant: "error",
+            })
+            continue
+          }
+
+          const text = typeof file?.content === "string" ? file.content : ""
+          const nextBuffer = {
+            ...current,
+            value: text,
+            saved: text,
+            sourceRevision: file?.sourceRevision || current.sourceRevision,
+            status: "saved",
+            error: "",
+          }
+          buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+          setBuffers((all) => ({ ...all, [id]: nextBuffer }))
+        } catch (error) {
+          console.error(`[ai sync] ${error.message}`)
+          pushToast("AI changes were applied, but an open editor tab could not be refreshed.", {
+            variant: "error",
+          })
+        }
+      }
+    },
+    [projectId, pushToast, removeDeletedFile, load],
+  )
+
   const clearRecents = useCallback(() => {
     writeJson(recentsKey(projectId), [])
     setRecents([])
@@ -447,6 +607,7 @@ export function useFileTabs({ projectId, pushToast }) {
       updateValue,
       saveNow,
       clearRecents,
+      syncRemoteChanges,
     }),
     [
       session.tabs,
@@ -467,6 +628,7 @@ export function useFileTabs({ projectId, pushToast }) {
       updateValue,
       saveNow,
       clearRecents,
+      syncRemoteChanges,
     ],
   )
 }

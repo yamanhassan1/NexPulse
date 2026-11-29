@@ -39,6 +39,7 @@ File: `backend/gateway/.env`
 | `AUTH_SERVICE` | No | `http://localhost:8001` | `http://auth-service:8001` | Auth service base URL. |
 | `PROJECT_SERVICE` | No | `http://localhost:8002` | `http://project-service:8002` | Project service base URL. |
 | `FILE_SERVICE` | No | `http://localhost:8003` | `http://file-service:8003` | File service base URL. |
+| `AI_SERVICE` | No | `http://localhost:8004` | `http://ai-service:8004` | AI service base URL. |
 
 | `REDIS_URL` | No | `redis://127.0.0.1:6379` | `redis://redis:6379` | Used by the shared Redis client for session checks. |
 | `INTERNAL_SECRET` | In production | none | shared secret value | Sent to protected internal services. |
@@ -105,6 +106,27 @@ File: `backend/services/file/.env`
 | `HOST` | No | `127.0.0.1` | `127.0.0.1` | Bind address; use a private container network when needed. |
 | `NODE_ENV` | No | undefined | `production` | Runtime environment. |
 
+
+## AI service
+
+File: `backend/services/ai/.env`
+
+| Variable | Required | Default in code | Example | Purpose |
+| --- | --- | --- | --- | --- |
+| `PORT` | No | `8004` | `8004` | AI service listen port. |
+| `MONGODB_URI` | Yes | none | `mongodb://127.0.0.1:27017/nexpulse` | Stores conversations and change proposals. |
+| `REDIS_URL` | Yes | `redis://127.0.0.1:6379` | `redis://redis:6379` | Per-user AI request limits and daily usage budgets. |
+| `FILE_SERVICE_URL` | No | `http://localhost:8003` | `http://file-service:8003` | Project file API used by AI tools. |
+| `OPENROUTER_API_KEY` | Yes for chat | none | secret value | Provider credential; keep in the backend environment only. |
+| `AI_MODEL` | No | `deepseek/deepseek-chat` | provider model ID | Model used for requests and saved in conversation metadata. |
+| `AI_REQUESTS_PER_HOUR` | No | `60` | `60` | Per-user hourly request limit. |
+| `AI_DAILY_TOKEN_LIMIT` | No | `250000` | `250000` | Per-user daily input-plus-output token budget. |
+| `AI_DAILY_COST_LIMIT_USD` | No | `1` | `1` | Per-user daily estimated cost budget. |
+| `AI_INPUT_COST_PER_1K_USD` | No | `0.00014` | `0.00014` | Estimated input cost per 1,000 tokens for the selected model. |
+| `AI_OUTPUT_COST_PER_1K_USD` | No | `0.00028` | `0.00028` | Estimated output cost per 1,000 tokens for the selected model. |
+
+Set model pricing estimates to match the provider's current rates. The AI
+service fails closed for chat if Redis usage controls are unavailable.
 
 ## Frontend
 

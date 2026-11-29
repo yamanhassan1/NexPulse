@@ -96,7 +96,7 @@ function ProjectTerminal({
     const buffer = buffers[node._id]
     if (buffer && buffer.status !== "loading" && buffer.status !== "error") return buffer.value
 
-    const file = await getFile(node._id)
+    const file = await getFile(node._id, { projectId })
     return typeof file?.content === "string" ? file.content : ""
   }
 
@@ -251,7 +251,7 @@ function ProjectTerminal({
           output = `${command}: ${path} is a directory (use -r to remove it)`
           isError = true
         } else {
-          await deleteFile(node._id)
+          await deleteFile(node._id, projectId)
           await onRefresh?.()
           output = `Removed ${path}`
         }

@@ -206,6 +206,7 @@ file services require MongoDB. The gateway requires Redis for session checks.
 | Auth | `http://localhost:8001/` and `/health` | `{ "status": "ok", "service": "auth", "db": "ready", "redis": "ready" }` |
 | Project | `http://localhost:8002/health` | `{ "status": "ok", "service": "project", "db": "ready", "redis": "ready" }` |
 | File | `http://localhost:8003/health` | `{ "status": "ok", "service": "file", "db": "ready" }` |
+| AI | `http://localhost:8004/health` and `/ready` | `{ "status": "ok", "service": "ai", "db": "ready", "redis": "ready", "provider": "configured" }` |
 
 ## What the backend does not do yet
 

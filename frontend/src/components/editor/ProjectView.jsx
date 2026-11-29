@@ -45,6 +45,7 @@ function ProjectView({ projectId }) {
     () => typeof window === "undefined" || window.innerWidth >= 640,
   )
   const [showAiChat, setShowAiChat] = useState(false)
+  const [aiProposalApplying, setAiProposalApplying] = useState(false)
   const [showTerminal, setShowTerminal] = useState(false)
   const [tree, setTree] = useState([])
   const [loaded, setLoaded] = useState(false)
@@ -60,6 +61,7 @@ function ProjectView({ projectId }) {
   const [activeMode, setActiveMode] = useState("editor")
 
   const editor = useFileTabs({ projectId, pushToast })
+  const syncRemoteChanges = editor.syncRemoteChanges
 
 
   const rows = useMemo(() => flattenTree(tree), [tree])
@@ -99,14 +101,36 @@ function ProjectView({ projectId }) {
 
   const loadTree = useCallback(async () => {
     try {
-      setTree(await fetchTree(projectId))
+      const nextTree = await fetchTree(projectId)
+      setTree(nextTree)
       setTreeError("")
+      return nextTree
     } catch (error) {
       console.error(`[getTree] ${error.message}`)
       setTree([])
       setTreeError("Could not load your files.")
+      return null
     }
   }, [projectId])
+
+  const handleAiProjectChange = useCallback(
+    async (result) => {
+      const nextTree = await loadTree()
+      if (Array.isArray(result?.changes) && nextTree) {
+        const rowById = new Map(
+          flattenTree(nextTree).map((row) => [String(row.node._id), row]),
+        )
+        const changes = result.changes.map((change) => {
+          const row = rowById.get(String(change.fileId))
+          return row
+            ? { ...change, name: row.node.name, relPath: row.relPath }
+            : change
+        })
+        await syncRemoteChanges(changes, result.editorContext)
+      }
+    },
+    [loadTree, syncRemoteChanges],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -177,6 +201,37 @@ function ProjectView({ projectId }) {
   // Report what the file actually uses rather than always claiming LF.
   const activeValue = editor.activeBuffer?.value ?? ""
   const eol = useMemo(() => (activeValue.includes("\r\n") ? "CRLF" : "LF"), [activeValue])
+  const [editorCursorSelection, setEditorCursorSelection] = useState({
+    fileId: null,
+    cursor: null,
+    selection: null,
+  })
+  const handleEditorContextChange = useCallback(
+    (context) => setEditorCursorSelection({ fileId: editor.activeId, ...context }),
+    [editor.activeId],
+  )
+  const editorContext = useMemo(
+    () =>
+      activeTab && !["loading", "error", "conflict"].includes(editor.activeBuffer?.status)
+        ? {
+            filePath: activeTab.relPath,
+            fileId: activeTab.id,
+            content: activeValue,
+            sourceRevision: editor.activeBuffer?.sourceRevision || "",
+            selection:
+              editorCursorSelection.fileId === editor.activeId
+                ? editorCursorSelection.selection
+                : null,
+            cursor:
+              editorCursorSelection.fileId === editor.activeId
+                ? editorCursorSelection.cursor
+                : null,
+            bufferStatus:
+              editor.activeBuffer?.value !== editor.activeBuffer?.saved ? "dirty" : "saved",
+          }
+        : null,
+    [activeTab, activeValue, editor.activeBuffer, editor.activeId, editorCursorSelection],
+  )
 
   const handleOpen = useCallback(
     (entry) => {
@@ -266,9 +321,9 @@ function ProjectView({ projectId }) {
 
       try {
         if (clipboard.mode === "copy") {
-          await copyNode({ id: clipboard.id, parentId: folderId })
+          await copyNode({ id: clipboard.id, parentId: folderId, projectId })
         } else {
-          await moveNode({ id: clipboard.id, parentId: folderId })
+          await moveNode({ id: clipboard.id, parentId: folderId, projectId })
           setClipboard(null)
         }
         await loadTree()
@@ -281,14 +336,14 @@ function ProjectView({ projectId }) {
         )
       }
     },
-    [clipboard, loadTree, pushToast],
+    [clipboard, loadTree, projectId, pushToast],
   )
 
   const moveDragged = useCallback(
     async (id, parentId) => {
       if (!id || !parentId) return
       try {
-        await moveNode({ id, parentId })
+        await moveNode({ id, parentId, projectId })
         await loadTree()
         pushToast("Moved.", { variant: "success" })
       } catch (error) {
@@ -299,7 +354,7 @@ function ProjectView({ projectId }) {
         )
       }
     },
-    [loadTree, pushToast],
+    [loadTree, projectId, pushToast],
   )
 
   const importFromLocal = useCallback(
@@ -343,6 +398,7 @@ function ProjectView({ projectId }) {
   )
 
   const handleFormat = useCallback(() => {
+    if (aiProposalApplying) return
     if (!activeTab) return
 
     const buffer = editor.buffers[activeTab.id]
@@ -361,11 +417,12 @@ function ProjectView({ projectId }) {
 
     editor.updateValue(activeTab.id, formatted)
     pushToast("Formatted.", { variant: "success" })
-  }, [activeTab, editor, pushToast])
+  }, [activeTab, aiProposalApplying, editor, pushToast])
 
   // Format-on-save applies to explicit saves; the background autosave stays
   // silent so typing never gets rewritten under the caret.
   const handleSave = useCallback(() => {
+    if (aiProposalApplying) return
     if (!editor.activeId) return
     const buffer = editor.buffers[editor.activeId]
     const name = activeTab?.name ?? ""
@@ -378,14 +435,14 @@ function ProjectView({ projectId }) {
     }
 
     requestAnimationFrame(() => editor.saveNow(editor.activeId))
-  }, [activeTab, editor, settings.formatOnSave])
+  }, [activeTab, aiProposalApplying, editor, settings.formatOnSave])
 
   const handleEditorCommand = useCallback(
     (commandId, arg) => {
-      if (!editor.activeId) return
+      if (!editor.activeId || aiProposalApplying) return
       runEditorCommand(commandId, arg)
     },
-    [editor],
+    [aiProposalApplying, editor],
   )
 
   useEffect(() => {
@@ -586,7 +643,7 @@ function ProjectView({ projectId }) {
 
                 if (mode === "content") {
                   try {
-                    const data = await getFile(node._id)
+                    const data = await getFile(node._id, { projectId })
                     await copyText(data?.content ?? "", "File contents")
                   } catch (error) {
                     console.error(`[copy] ${error.message}`)
@@ -682,12 +739,15 @@ function ProjectView({ projectId }) {
                     filePath={relativePath}
                     eol={eol}
                     projectId={projectId}
+                    onEditorContextChange={handleEditorContextChange}
                     onChange={(value) => editor.updateValue(editor.activeId, value)}
+                    readOnly={aiProposalApplying}
                   />
                 </div>
 
                 {activeMode === "preview" && (
                   <Preview
+                    projectId={projectId}
                     tree={tree}
                     buffers={editor.buffers}
                   />
@@ -724,10 +784,15 @@ function ProjectView({ projectId }) {
         <AnimatePresence initial={false}>
           {showAiChat && (
             <AiChatSidebar
-              key="ai-chat"
+              key={projectId}
+              projectId={projectId}
               projectName={projectName}
               activeFilePath={activeTab?.relPath ?? ""}
+              editorContext={editorContext}
+              dirtyFileIds={editor.dirtyIds}
               dualPanel={showExplorer}
+              onProjectChange={handleAiProjectChange}
+              onProposalActionStateChange={setAiProposalApplying}
               onClose={() => setShowAiChat(false)}
             />
           )}

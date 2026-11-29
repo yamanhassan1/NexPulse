@@ -234,7 +234,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
     setError("")
     try {
       if (isDelete) {
-        const result = await deleteFile(request.node._id)
+        const result = await deleteFile(request.node._id, projectId)
         const batchId = result?.batchId
 
         pushToast(`${isFolder ? "Folder" : "File"} deleted.`, {
@@ -244,7 +244,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
                 label: "Undo",
                 onClick: async () => {
                   try {
-                    await restoreDeleted(batchId)
+                    await restoreDeleted(batchId, projectId)
                     await onChanged?.()
                     pushToast("Restored.", { variant: "success" })
                   } catch (err) {
@@ -259,7 +259,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
             : undefined,
         })
       } else if (isRename) {
-        await updateFile(request.node._id, { name: trimmed })
+        await updateFile(request.node._id, { name: trimmed, projectId })
         pushToast("Renamed successfully.", { variant: "success" })
       } else if (isFolder) {
         await createFolder({
@@ -637,12 +637,12 @@ function Explorer({
 
   const commitRename = useCallback(
     async (node, name) => {
-      await updateFile(node._id, { name })
+      await updateFile(node._id, { name, projectId })
       setEditing(null)
       await reloadTree?.()
       pushToast("Renamed.", { variant: "success" })
     },
-    [pushToast, reloadTree],
+    [projectId, pushToast, reloadTree],
   )
 
   const handleDeleteRequest = useCallback((node) => {

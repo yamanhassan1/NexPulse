@@ -14,7 +14,7 @@
 | Automated Playwright E2E suite | **VERIFIED** | `npm run test:e2e` (`frontend/e2e/nexpulse.spec.js`): `2 / 2` tests passed in headless Chrome (`16.8s`) covering auth, invalid session, logout, project creation, User B `404` isolation, Monaco lazy-loading & editing, Preview & fullscreen, Terminal commands, ThemeSwitcher, `404` page, and mobile `390x844` layout. |
 | Frontend unit tests, lint & production build | **VERIFIED** | `npm run lint` (`0` errors, `0` warnings), `npm test` (`139 / 139` passing), `npm run build` (`7.08 s`). |
 | Live Google OAuth popup flow | **BLOCKED** | Requires real external Google account credentials in an interactive browser; session bootstrap, cookie security, invalid session rejection, and logout are **VERIFIED** via Redis-backed session cookies. |
-| AI service (`backend/services/ai`) | **NOT VERIFIED / OUT OF SCOPE** | Placeholder copy of `services/file`; not routed by gateway and `AiChatSidebar` displays `"AI not connected"`. Integration boundary documented in `docs/DISTRIBUTED_SYSTEMS_DESIGN.md`. |
+| AI service (`backend/services/ai`) | **IMPLEMENTED / NOT LIVE-VERIFIED** | Ask/Build/Agent policies, paginated project-scoped conversations, replay-safe proposals, Redis-backed per-user request/token/cost limits, approved file proposals with rollback, editor revision checks, and bounded/cancellable SSE progress are implemented. AI unit tests pass; live model requests still require `OPENROUTER_API_KEY`, Redis, and staging verification. |
 
 ---
 

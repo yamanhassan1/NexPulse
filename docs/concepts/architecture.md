@@ -15,6 +15,7 @@ flowchart LR
     PR["Project service<br>backend/services/project<br>:8002"]
     FI["File service<br>backend/services/file<br>:8003"]
     PV["Preview service<br>backend/services/preview<br>:8004"]
+    AI["AI service<br>backend/services/ai<br>:8004"]
     DB[("MongoDB<br>users + projects + files")]
     RD[("Redis<br>sessions + cache")]
     FB[("Firebase Auth<br>signs users in")]
@@ -25,6 +26,8 @@ flowchart LR
     GW -->|"/api/project/*<br>protect + x-user-id"| PR
     GW -->|"/api/file/*<br>protect + x-user-id"| FI
     GW -->|"/api/preview/*<br>protect + x-user-id"| PV
+    GW -->|"/api/ai/*<br>protect + streamed proxy"| AI
+    AI -->|"project files"| FI
     PR -->|"project root operations"| FI
     PV -->|"read project files"| FI
     PV --> FS
@@ -37,8 +40,8 @@ flowchart LR
     GW -.->|"reads session-<uuid>"| RD
 ```
 
-There are six Node programs in development: the frontend dev server, gateway,
-and four backend services. MongoDB stores durable records, Redis stores sessions
+There are seven Node programs in development: the frontend dev server, gateway,
+and five backend services. MongoDB stores durable records, Redis stores sessions
 and cache entries, and Firebase provides identity. The preview service also
 creates local workspaces and launches project processes.
 
@@ -50,6 +53,7 @@ creates local workspaces and launches project processes.
 | **Project service** | `:8002` | Stores projects and serves the project lists/detail. |
 | **File service** | `:8003` | Stores project folders, files, and content. |
 | **Preview service** | `:8004` | Analyzes projects and manages preview sessions/processes. |
+| **AI service** | `:8004` | Streams LLM responses and invokes project file tools. |
 | **Redis** | `:6379` | Login sessions and project-list cache. |
 | **MongoDB** | external | Durable user, project, and file records. |
 | **Firebase Auth** | external | Actually signs users in. |

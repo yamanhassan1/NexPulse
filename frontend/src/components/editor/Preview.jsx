@@ -77,7 +77,7 @@ const inlineProjectAssets = (sourceHtml, entryDirParts, filesByRelPath, fallback
   return html
 }
 
-function Preview({ tree = [], buffers = {} }) {
+function Preview({ projectId, tree = [], buffers = {} }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [fileContents, setFileContents] = useState({})
   const [missingFiles, setMissingFiles] = useState([])
@@ -145,7 +145,7 @@ function Preview({ tree = [], buffers = {} }) {
           const results = await Promise.all(
             toFetch.map(async (file) => {
               try {
-                const data = await getFile(file._id, { signal: controller.signal })
+                const data = await getFile(file._id, { projectId, signal: controller.signal })
                 return [file._id, typeof data?.content === "string" ? data.content : ""]
               } catch (error) {
                 if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
@@ -181,7 +181,7 @@ function Preview({ tree = [], buffers = {} }) {
       cancelled = true
       controller.abort()
     }
-  }, [refreshKey, sourceFiles])
+  }, [projectId, refreshKey, sourceFiles])
 
   const { entryName, srcDoc } = useMemo(() => {
     let html = ""

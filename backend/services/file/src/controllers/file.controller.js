@@ -20,6 +20,18 @@ const MAX_TREE_DEPTH = 100;
 const cleanString = (value) =>
   typeof value === "string" ? value.trim() : "";
 
+const getRequiredProjectId = (value, res) => {
+  if (typeof value !== "string" || !value.trim()) {
+    res.status(400).json({ message: "Project id is required" });
+    return null;
+  }
+  if (!isValidObjectId(value)) {
+    res.status(400).json({ message: "Invalid project id" });
+    return null;
+  }
+  return value;
+};
+
 const getExtension = (name) =>
   name.includes(".") ? name.split(".").pop().toLowerCase() : "";
 
@@ -31,6 +43,48 @@ const storedSize = (content, encoding) =>
     : Buffer.byteLength(content || "", "utf8");
 
 const normaliseEncoding = (value) => (value === "base64" ? "base64" : "utf8");
+
+const canonicalFileRevision = ({ fileId, filePath, content }) =>
+  crypto
+    .createHash("sha256")
+    .update(
+      `nexpulse-source-v1\0${String(fileId || "").trim().toLowerCase()}\0${String(filePath || "").trim().replace(/\\/g, "/")}\0${content || ""}`,
+    )
+    .digest("hex");
+
+const withFileRevision = async (value) => {
+  const file = typeof value?.toObject === "function" ? value.toObject() : value;
+  if (!file || file.type !== "file" || file.encoding === "base64") return file;
+
+  const segments = [file.name];
+  let parentId = file.parentId;
+  while (parentId) {
+    const parent = await File.findOne({
+      _id: parentId,
+      projectId: file.projectId,
+      owner: file.owner,
+      isDeleted: false,
+    })
+      .select("_id name parentId type")
+      .lean();
+    if (!parent || parent.type !== "folder") {
+      throw new Error("File path metadata is unavailable.");
+    }
+    segments.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+
+  const path = segments.join("/");
+  return {
+    ...file,
+    path,
+    sourceRevision: canonicalFileRevision({
+      fileId: String(file._id),
+      filePath: path,
+      content: file.content,
+    }),
+  };
+};
 
 /** Total stored bytes for one user. Only called when a quota is configured. */
 const usedBytes = async (userId) => {
@@ -287,11 +341,11 @@ export const createFile = async (req, res) => {
       if (outcome.exceeded) {
         return res.status(413).json({ message: "Storage quota exceeded" });
       }
-      return res.status(201).json(outcome.file);
+      return res.status(201).json(await withFileRevision(outcome.file));
     }
 
     const file = await createDoc();
-    return res.status(201).json(file);
+    return res.status(201).json(await withFileRevision(file));
   } catch (error) {
     return sendControllerError(res, "create file", error);
   }
@@ -308,6 +362,8 @@ export const updateFile = async (req, res) => {
     }
 
     const body = req.body || {};
+    const projectId = getRequiredProjectId(body.projectId, res);
+    if (!projectId) return;
     const hasName = Object.prototype.hasOwnProperty.call(body, "name");
     const hasContent = Object.prototype.hasOwnProperty.call(body, "content");
     const hasLanguage = Object.prototype.hasOwnProperty.call(body, "language");
@@ -318,12 +374,23 @@ export const updateFile = async (req, res) => {
 
     const file = await File.findOne({
       _id: id,
+      projectId,
       owner: userId,
       isDeleted: false,
     });
 
     if (!file) {
       return res.status(404).json({ message: "File not found!" });
+    }
+
+    if (typeof body.baseRevision === "string" && body.baseRevision) {
+      const current = await withFileRevision(file);
+      if (current.sourceRevision !== body.baseRevision) {
+        return res.status(409).json({
+          message: "File changed since the proposal was created. Refresh and create a new proposal.",
+          code: "FILE_REVISION_CONFLICT",
+        });
+      }
     }
 
     if (hasName) {
@@ -368,7 +435,7 @@ export const updateFile = async (req, res) => {
         if (outcome.exceeded) {
           return res.status(413).json({ message: "Storage quota exceeded" });
         }
-        return res.status(200).json(file);
+        return res.status(200).json(await withFileRevision(file));
       }
       file.content = body.content;
       file.size = nextSize;
@@ -384,7 +451,7 @@ export const updateFile = async (req, res) => {
 
     await file.save();
 
-    return res.status(200).json(file);
+    return res.status(200).json(await withFileRevision(file));
   } catch (error) {
     return sendControllerError(res, "update file", error);
   }
@@ -399,9 +466,12 @@ export const deleteFile = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({ message: "Invalid id" });
     }
+    const projectId = getRequiredProjectId(req.query.projectId, res);
+    if (!projectId) return;
 
     const file = await File.findOne({
       _id: id,
+      projectId,
       owner: userId,
       isDeleted: false,
     })
@@ -425,6 +495,7 @@ export const deleteFile = async (req, res) => {
       depth += 1;
       const children = await File.find({
         parentId: { $in: frontier },
+        projectId,
         owner: userId,
         isDeleted: false,
       })
@@ -442,7 +513,7 @@ export const deleteFile = async (req, res) => {
     const deletedBatch = crypto.randomUUID();
 
     await File.updateMany(
-      { _id: { $in: ids }, owner: userId },
+      { _id: { $in: ids }, projectId, owner: userId },
       { $set: { isDeleted: true, deletedAt: new Date(), deletedBatch } },
     );
 
@@ -465,9 +536,11 @@ export const restoreDeleted = async (req, res) => {
     if (typeof batchId !== "string" || batchId.length < 8 || batchId.length > 64) {
       return res.status(400).json({ message: "Invalid restore id" });
     }
+    const projectId = getRequiredProjectId(req.query.projectId, res);
+    if (!projectId) return;
 
     const result = await File.updateMany(
-      { owner: userId, isDeleted: true, deletedBatch: batchId },
+      { projectId, owner: userId, isDeleted: true, deletedBatch: batchId },
       {
         $set: { isDeleted: false, deletedAt: null },
         $unset: { deletedBatch: "" },
@@ -527,9 +600,12 @@ export const getFile = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({ message: "Invalid id" });
     }
+    const projectId = getRequiredProjectId(req.query.projectId, res);
+    if (!projectId) return;
 
     const file = await File.findOne({
       _id: id,
+      projectId,
       owner: userId,
       isDeleted: false,
     }).lean();
@@ -538,7 +614,7 @@ export const getFile = async (req, res) => {
       return res.status(404).json({ message: "File not found!" });
     }
 
-    return res.status(200).json(file);
+    return res.status(200).json(await withFileRevision(file));
   } catch (error) {
     return sendControllerError(res, "get file", error);
   }
@@ -553,9 +629,12 @@ export const getRawFile = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({ message: "Invalid id" });
     }
+    const projectId = getRequiredProjectId(req.query.projectId, res);
+    if (!projectId) return;
 
     const file = await File.findOne({
       _id: id,
+      projectId,
       owner: userId,
       isDeleted: false,
       type: "file",
@@ -770,7 +849,7 @@ const uniqueNameInFolder = async ({ projectId, parentId, userId, name }) => {
   return `${base} copy ${Date.now()}${extension}`;
 };
 
-const collectSubtree = async ({ rootId, userId }) => {
+const collectSubtree = async ({ rootId, userId, projectId }) => {
   const nodes = [];
   const seen = new Set();
   let frontier = [rootId];
@@ -780,6 +859,7 @@ const collectSubtree = async ({ rootId, userId }) => {
     depth += 1;
     const batch = await File.find({
       _id: { $in: frontier },
+      projectId,
       owner: userId,
       isDeleted: false,
     }).lean();
@@ -797,6 +877,7 @@ const collectSubtree = async ({ rootId, userId }) => {
 
     const children = await File.find({
       parentId: { $in: ids },
+      projectId,
       owner: userId,
       isDeleted: false,
     })
@@ -809,8 +890,8 @@ const collectSubtree = async ({ rootId, userId }) => {
   return nodes;
 };
 
-const findFolder = ({ id, userId }) =>
-  File.findOne({ _id: id, owner: userId, isDeleted: false, type: "folder" })
+const findFolder = ({ id, userId, projectId }) =>
+  File.findOne({ _id: id, projectId, owner: userId, isDeleted: false, type: "folder" })
     .select("_id projectId parentId type")
     .lean();
 
@@ -820,18 +901,20 @@ export const moveNode = async (req, res) => {
     if (!userId) return;
 
     const { id, parentId } = req.body || {};
+    const projectId = getRequiredProjectId(req.body?.projectId, res);
+    if (!projectId) return;
     if (!isValidObjectId(id) || !isValidObjectId(parentId)) {
       return res.status(400).json({ message: "Invalid id" });
     }
 
-    const node = await File.findOne({ _id: id, owner: userId, isDeleted: false }).lean();
+    const node = await File.findOne({ _id: id, projectId, owner: userId, isDeleted: false }).lean();
     if (!node) return res.status(404).json({ message: "File not found!" });
 
     if (!node.parentId) {
       return res.status(400).json({ message: "The project root cannot be moved" });
     }
 
-    const parent = await findFolder({ id: parentId, userId });
+    const parent = await findFolder({ id: parentId, userId, projectId });
     if (!parent) return res.status(404).json({ message: "Target folder not found" });
 
     if (String(parent.projectId) !== String(node.projectId)) {
@@ -845,7 +928,7 @@ export const moveNode = async (req, res) => {
     // Fetch all project folders once to check for ancestor cycles without N+1 queries.
     if (node.type === "folder") {
       const folders = await File.find({
-        projectId: node.projectId,
+        projectId,
         owner: userId,
         type: "folder",
         isDeleted: false,
@@ -869,6 +952,7 @@ export const moveNode = async (req, res) => {
 
     const conflict = await File.findOne({
       projectId: node.projectId,
+      owner: userId,
       parentId,
       name: node.name,
       isDeleted: false,
@@ -881,7 +965,7 @@ export const moveNode = async (req, res) => {
     }
 
     const updated = await File.findOneAndUpdate(
-      { _id: node._id, owner: userId, isDeleted: false },
+      { _id: node._id, projectId, owner: userId, isDeleted: false },
       { $set: { parentId } },
       { returnDocument: "after" },
     ).lean();
@@ -898,21 +982,23 @@ export const copyNode = async (req, res) => {
     if (!userId) return;
 
     const { id, parentId } = req.body || {};
+    const projectId = getRequiredProjectId(req.body?.projectId, res);
+    if (!projectId) return;
     if (!isValidObjectId(id) || !isValidObjectId(parentId)) {
       return res.status(400).json({ message: "Invalid id" });
     }
 
-    const source = await File.findOne({ _id: id, owner: userId, isDeleted: false }).lean();
+    const source = await File.findOne({ _id: id, projectId, owner: userId, isDeleted: false }).lean();
     if (!source) return res.status(404).json({ message: "File not found!" });
 
-    const parent = await findFolder({ id: parentId, userId });
+    const parent = await findFolder({ id: parentId, userId, projectId });
     if (!parent) return res.status(404).json({ message: "Target folder not found" });
 
     if (String(parent.projectId) !== String(source.projectId)) {
       return res.status(400).json({ message: "Cannot copy between projects" });
     }
 
-    const subtree = await collectSubtree({ rootId: source._id, userId });
+    const subtree = await collectSubtree({ rootId: source._id, userId, projectId });
     const childrenOf = new Map();
     subtree.forEach((node) => {
       if (!node.parentId) return;

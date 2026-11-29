@@ -7,6 +7,7 @@ const SERVICES = [
   { name: "auth", dir: path.join(BACKEND_DIR, "services", "auth"), readyUrl: "http://127.0.0.1:8001/ready" },
   { name: "file", dir: path.join(BACKEND_DIR, "services", "file"), readyUrl: "http://127.0.0.1:8003/ready" },
   { name: "project", dir: path.join(BACKEND_DIR, "services", "project"), readyUrl: "http://127.0.0.1:8002/ready" },
+  { name: "ai", dir: path.join(BACKEND_DIR, "services", "ai"), readyUrl: "http://127.0.0.1:8004/ready" },
 ];
 
 const GATEWAY = {
@@ -76,7 +77,7 @@ async function main() {
 
   launch(GATEWAY);
   await waitReady(GATEWAY.readyUrl, GATEWAY.name);
-  console.log("[start-all] All NexPulse backend services are ready (gateway:8000, auth:8001, project:8002, file:8003).");
+  console.log("[start-all] All NexPulse backend services are ready (gateway:8000, auth:8001, project:8002, file:8003, AI:8004).");
 }
 
 main().catch((error) => {

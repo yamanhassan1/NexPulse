@@ -40,6 +40,7 @@ function CodeEditor({
   readOnly = false,
   projectId = "",
   ariaLabel = "Code",
+  onEditorContextChange,
 }) {
   const [position, setPosition] = useState({ line: 1, column: 1 })
   const [selectionLength, setSelectionLength] = useState(0)
@@ -323,6 +324,7 @@ function CodeEditor({
             onChange={emitChange}
             onCursorChange={setPosition}
             onSelectionChange={setSelectionLength}
+            onEditorContextChange={onEditorContextChange}
             projectEntries={projectEntries}
           />
         </Suspense>

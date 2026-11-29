@@ -4,6 +4,9 @@
   "private": true,
   "description": "Code shared by more than one backend service.",
   "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "ioredis": "^6.0.0"
   }

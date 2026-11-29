@@ -69,6 +69,8 @@ function EditorStatusBar({
         ? "Unsaved"
         : saveStatus === "error"
           ? "Save failed"
+          : saveStatus === "conflict"
+            ? "Conflict"
           : "Saved"
 
   return (
@@ -102,7 +104,14 @@ function EditorStatusBar({
 
         <span>UTF-8</span>
         <span title="Detected from the file">{eol}</span>
-        <span className={saveStatus === "error" ? "text-red-600 dark:text-red-400" : undefined}>
+        <span
+          title={saveStatus === "conflict" ? "Resolve the AI/local edit conflict before saving" : undefined}
+          className={
+            saveStatus === "error" || saveStatus === "conflict"
+              ? "text-red-600 dark:text-red-400"
+              : undefined
+          }
+        >
           {saveLabel}
         </span>
 

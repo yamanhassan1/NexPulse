@@ -12,12 +12,13 @@ import {
   setupGracefulShutdown,
 } from "../../../shared/src/http/gracefulShutdown.js";
 import { closeRedis, isRedisReady } from "../../../shared/src/redis/redis.js";
+import router from "./routes/ai.route.js";
 
 const port = process.env.PORT || 8004;
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "25mb" }));
+app.use(express.json({ limit: "512kb" }));
 
 app.use((req, _res, next) => {
   req.requestId = req.get("x-request-id") || "";
@@ -30,20 +31,25 @@ app.get("/health", (_req, res) => {
     service: "ai",
     db: isDbReady() ? "ready" : "unavailable",
     redis: isRedisReady() ? "ready" : "unavailable",
+    provider: process.env.OPENROUTER_API_KEY ? "configured" : "unavailable",
   });
 });
 
 app.get("/ready", (_req, res) => {
-  const ready = isDbReady();
+  const providerReady = Boolean(process.env.OPENROUTER_API_KEY);
+  const ready = isDbReady() && isRedisReady() && providerReady;
   res.status(ready ? 200 : 503).json({
     status: ready ? "ready" : "not_ready",
     db: isDbReady() ? "ready" : "unavailable",
     redis: isRedisReady() ? "ready" : "unavailable",
+    provider: providerReady ? "configured" : "unavailable",
   });
 });
 
 // Only the gateway may talk to this service.
 app.use(internalAuth);
+
+app.use("/", router);
 
 app.use((_req, res) => {
   res.status(404).json({ message: "Not found" });
@@ -58,7 +64,7 @@ const server = app.listen(port, listenHost(), () => {
   console.log(`ai service running at ${listenHost()}:${port}`);
 });
 
-configureServerTimeouts(server, { requestTimeoutMs: 65000 });
+configureServerTimeouts(server, { requestTimeoutMs: 180000 });
 setupGracefulShutdown({
   label: "ai",
   server,

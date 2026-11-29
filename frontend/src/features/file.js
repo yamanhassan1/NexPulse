@@ -39,13 +39,13 @@ export const updateFile = async (id, updates) => {
   return data;
 };
 
-export const deleteFile = async (id) => {
-  const { data } = await api.delete(`/api/file/${id}`);
+export const deleteFile = async (id, projectId) => {
+  const { data } = await api.delete(`/api/file/${id}`, { params: { projectId } });
   return data;
 };
 
-export const restoreDeleted = async (batchId) => {
-  const { data } = await api.patch(`/api/file/restore/${batchId}`);
+export const restoreDeleted = async (batchId, projectId) => {
+  const { data } = await api.patch(`/api/file/restore/${batchId}`, null, { params: { projectId } });
   return data;
 };
 
@@ -54,13 +54,16 @@ export const deleteProjectFiles = async (projectId) => {
   return data;
 };
 
-export const getFile = async (id) => {
-  const { data } = await api.get(`/api/file/${id}`);
+export const getFile = async (id, { projectId, signal } = {}) => {
+  const { data } = await api.get(`/api/file/${id}`, { params: { projectId }, signal });
   return data;
 };
 
-export const getRawFile = async (id) => {
-  const { data } = await api.get(`/api/file/${id}/raw`, { responseType: "blob" });
+export const getRawFile = async (id, projectId) => {
+  const { data } = await api.get(`/api/file/${id}/raw`, {
+    params: { projectId },
+    responseType: "blob",
+  });
   return data;
 };
 
@@ -74,13 +77,13 @@ export const exportProject = async (projectId) => {
   return data;
 };
 
-export const moveNode = async ({ id, parentId }) => {
-  const { data } = await api.patch("/api/file/move", { id, parentId });
+export const moveNode = async ({ id, parentId, projectId }) => {
+  const { data } = await api.patch("/api/file/move", { id, parentId, projectId });
   return data;
 };
 
-export const copyNode = async ({ id, parentId }) => {
-  const { data } = await api.post("/api/file/copy", { id, parentId });
+export const copyNode = async ({ id, parentId, projectId }) => {
+  const { data } = await api.post("/api/file/copy", { id, parentId, projectId });
   return data;
 };
 
