@@ -3,6 +3,7 @@ import { motion } from "motion/react"
 import { Clock3, Search } from "lucide-react"
 import { getFileMeta } from "../../utils/customizeIcon"
 import { searchFiles, splitHighlight } from "../../utils/fileTree"
+import { useDialogFocus } from "../../hooks/useDialogFocus"
 
 const EASE_OUT = [0.22, 1, 0.36, 1]
 
@@ -31,6 +32,8 @@ function QuickOpen({ files = [], recents = [], onSelect, onClose }) {
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  const dialogRef = useRef(null)
+  useDialogFocus({ open: true, dialogRef, initialFocusRef: inputRef, onClose })
 
   const results = useMemo(() => {
     if (query.trim()) return searchFiles(files, query)
@@ -64,15 +67,13 @@ function QuickOpen({ files = [], recents = [], onSelect, onClose }) {
       event.preventDefault()
       const choice = results[activeIndex]
       if (choice) onSelect?.(choice)
-    } else if (event.key === "Escape") {
-      event.preventDefault()
-      onClose?.()
     }
   }
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center px-4 pt-[12vh]">
       <motion.div
+        ref={dialogRef}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}

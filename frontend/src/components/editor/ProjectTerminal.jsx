@@ -1,453 +1,711 @@
-import { memo, useEffect, useRef, useState } from "react"
-import { SquareTerminal, Trash2, X } from "lucide-react"
-import { createFile, createFolder, deleteFile, getFile } from "../../features/file"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
+import {
+  Ban,
+  ChevronDown,
+  ChevronUp,
+  Clipboard,
+  Copy,
+  Columns2,
+  FolderOpen,
+  Maximize2,
+  Minimize2,
+  MoreHorizontal,
+  Plus,
+  RotateCw,
+  Search,
+  SquareTerminal,
+  Trash2,
+  X,
+} from "lucide-react"
+import { useTheme } from "../../hooks/themeContext"
+import TerminalView from "./TerminalView"
 
-const MAX_TERMINAL_ENTRIES = 150
-const MAX_COMMAND_HISTORY = 100
-const MAX_OUTPUT_CHARS = 32768
-
-const clampOutput = (text) => {
-  if (typeof text !== "string" || text.length <= MAX_OUTPUT_CHARS) return text
-  return `${text.slice(0, MAX_OUTPUT_CHARS)}\n... [output truncated at 32 KB — open the file in the editor to view all]`
+const STATUS_BADGE = {
+  connecting: { label: "Connecting", dot: "bg-amber-400 animate-pulse" },
+  starting: { label: "Starting shell", dot: "bg-amber-400 animate-pulse" },
+  ready: { label: "Connected", dot: "bg-emerald-500" },
+  reconnecting: { label: "Reconnecting", dot: "bg-amber-400 animate-pulse" },
+  disconnected: { label: "Disconnected", dot: "bg-zinc-400" },
+  error: { label: "Unavailable", dot: "bg-red-500" },
+  terminated: { label: "Exited", dot: "bg-zinc-400" },
 }
 
-const parseArguments = (source) => {
-  const parts = source.match(/"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|[^\s]+/g) ?? []
-  return parts.map((part) => {
-    if (
-      (part.startsWith('"') && part.endsWith('"')) ||
-      (part.startsWith("'") && part.endsWith("'"))
-    ) {
-      return part.slice(1, -1).replace(/\\(["'\\])/g, "$1")
-    }
-    return part
-  })
-}
+const SHELLS = [
+  { id: "bash", label: "bash" },
+  { id: "zsh", label: "zsh" },
+  { id: "sh", label: "sh" },
+]
 
-const resolvePath = (path, cwd, rootName) => {
-  const value = path.trim().replace(/\\/g, "/")
-  const isAbsolute =
-    value.startsWith("/") || value === rootName || value.startsWith(`${rootName}/`)
-  const parts = isAbsolute ? [] : cwd ? cwd.split("/") : []
-  const segments = value.replace(/^\/+/, "").split("/")
-  if (segments[0] === rootName) segments.shift()
-
-  for (const segment of segments) {
-    if (!segment || segment === ".") continue
-    if (segment === "..") parts.pop()
-    else parts.push(segment)
+const formatCwd = (cwd, projectName) => {
+  if (!cwd) return "/workspace"
+  if (cwd === "/workspace") return projectName || "/workspace"
+  if (cwd.startsWith("/workspace/")) {
+    return projectName
+      ? `${projectName}/${cwd.slice("/workspace/".length)}`
+      : cwd.slice("/workspace/".length)
   }
-
-  return parts
-}
-
-const findNode = (root, pathParts) => {
-  let node = root
-  for (const part of pathParts) {
-    node = node?.children?.find((child) => child.name.toLowerCase() === part.toLowerCase())
-    if (!node) return null
-  }
-  return node
-}
-
-const formatTree = (node, prefix = "") => {
-  const children = node?.children ?? []
-  return children.flatMap((child, index) => {
-    const last = index === children.length - 1
-    const branch = last ? "└── " : "├── "
-    const nextPrefix = `${prefix}${last ? "    " : "│   "}`
-    const label = `${prefix}${branch}${child.name}${child.type === "folder" ? "/" : ""}`
-    return child.type === "folder" ? [label, ...formatTree(child, nextPrefix)] : [label]
-  })
+  return cwd
 }
 
 function ProjectTerminal({
-  tree = [],
-  buffers = {},
-  rows = [],
   projectId,
   projectName = "",
-  onOpenPath,
-  onRefresh,
-  onPreview,
+  height = 260,
+  onHeightChange,
+  maximized = false,
+  onToggleMaximized,
   onClose,
+  onAuthenticationRequired,
+  onFilesChanged,
 }) {
-  const [cwd, setCwd] = useState("")
-  const [input, setInput] = useState("")
-  const [entries, setEntries] = useState([])
-  const [busy, setBusy] = useState(false)
-  const inputRef = useRef(null)
-  const outputRef = useRef(null)
-  const historyRef = useRef([])
-  const historyPositionRef = useRef(0)
-  const draftRef = useRef("")
-  const nextIdRef = useRef(0)
+  const { theme } = useTheme()
+  const [sessions, setSessions] = useState(() => [
+    { id: "terminal-1", name: "Terminal 1", retry: 0, shell: "bash" },
+  ])
+  const [activeSessionId, setActiveSessionId] = useState("terminal-1")
+  const [sessionStates, setSessionStates] = useState({})
+  const [selectedSessions, setSelectedSessions] = useState({})
+  const [cwdBySession, setCwdBySession] = useState({})
+  const [commandStates, setCommandStates] = useState({})
+  const [splitPair, setSplitPair] = useState(null)
+  const [selectedShell, setSelectedShell] = useState("bash")
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [actionError, setActionError] = useState("")
+  const nextSessionNumberRef = useRef(1)
+  const actionsRef = useRef(new Map())
+  const searchInputRef = useRef(null)
+  const resizeRef = useRef(null)
 
-  const root = tree.find((node) => node.type === "folder")
-  const rootName = root?.name ?? projectName
+  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0]
+  const activeState = activeSession
+    ? sessionStates[activeSession.id] ?? { status: "connecting", error: "" }
+    : { status: "disconnected", error: "" }
+  const badge = STATUS_BADGE[activeState.status] ?? STATUS_BADGE.connecting
+  const hasSelection = Boolean(selectedSessions[activeSession?.id])
+  const isRunning = commandStates[activeSession?.id] === "running"
+  const activeCwd = cwdBySession[activeSession?.id] || "/workspace"
+  const splitActive = Boolean(
+    splitPair &&
+    sessions.some((session) => session.id === splitPair.left) &&
+    sessions.some((session) => session.id === splitPair.right),
+  )
 
-  useEffect(() => {
-    outputRef.current?.scrollTo({ top: outputRef.current.scrollHeight })
-  }, [entries])
+  const onStateChange = useCallback((id, status, error = "") => {
+    setSessionStates((current) => ({ ...current, [id]: { status, error } }))
+  }, [])
 
-  const readFileContent = async (node) => {
-    if (node.encoding === "base64") throw new Error(`${node.name} is a binary file`)
+  const onSelectionChange = useCallback((id, selected) => {
+    setSelectedSessions((current) => ({ ...current, [id]: selected }))
+  }, [])
 
-    const buffer = buffers[node._id]
-    if (buffer && buffer.status !== "loading" && buffer.status !== "error") return buffer.value
+  const onActions = useCallback((id, actions) => {
+    if (actions) actionsRef.current.set(id, actions)
+    else actionsRef.current.delete(id)
+  }, [])
 
-    const file = await getFile(node._id, { projectId })
-    return typeof file?.content === "string" ? file.content : ""
-  }
+  const onCwdChange = useCallback((id, cwd) => {
+    setCwdBySession((current) =>
+      current[id] === cwd ? current : { ...current, [id]: cwd },
+    )
+  }, [])
 
-  const runCommand = async (rawCommand) => {
-    const trimmed = rawCommand.trim()
-    if (!trimmed) return
+  const onCommandStateChange = useCallback((id, state) => {
+    setCommandStates((current) =>
+      current[id] === state ? current : { ...current, [id]: state },
+    )
+  }, [])
 
-    const [command = "", ...args] = parseArguments(trimmed)
-    const argument = args.join(" ")
-    const resolveTarget = (path = ".") => resolvePath(path, cwd, rootName)
-    const commandCwd = cwd
+  const handleActionError = useCallback((error) => {
+    console.error(`[terminal clipboard] ${error?.message || error}`)
+    setActionError("Clipboard access was denied or is unavailable in this browser.")
+  }, [])
 
-    if (command === "clear") {
-      setEntries([])
+  const handleSearchRequested = useCallback(() => setSearchOpen(true), [])
+
+  const createSession = useCallback((shell = "bash") => {
+    const number = ++nextSessionNumberRef.current
+    return {
+      id: `terminal-${number}`,
+      name: `Terminal ${number}`,
+      retry: 0,
+      shell,
+    }
+  }, [])
+
+  const handleAddSession = useCallback((shell = selectedShell) => {
+    const session = createSession(shell)
+    setSessions((current) => [...current, session])
+    setActiveSessionId(session.id)
+    setSplitPair(null)
+    setSearchOpen(false)
+    setSearchQuery("")
+    setActionError("")
+  }, [createSession, selectedShell])
+
+  const selectSession = useCallback((id) => {
+    setActiveSessionId(id)
+    setActionError("")
+    setSplitPair((current) => {
+      if (!current) return current
+      return current.left === id || current.right === id ? current : null
+    })
+  }, [])
+
+  const handleCloseSession = useCallback(
+    (id) => {
+      const index = sessions.findIndex((session) => session.id === id)
+      if (index < 0) return
+      const remaining = sessions.filter((session) => session.id !== id)
+
+      setSessionStates((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+      setSelectedSessions((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+      setCwdBySession((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+      setCommandStates((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+      setSplitPair((current) =>
+        current && (current.left === id || current.right === id) ? null : current,
+      )
+
+      if (!remaining.length) {
+        setSessions([])
+        onClose()
+        return
+      }
+
+      setSessions(remaining)
+      if (activeSessionId === id) {
+        setActiveSessionId(remaining[Math.min(index, remaining.length - 1)].id)
+      }
+    },
+    [activeSessionId, onClose, sessions],
+  )
+
+  const handleSplit = useCallback(() => {
+    if (!activeSession) return
+    if (splitActive) {
+      setSplitPair(null)
+      setActionError("")
       return
     }
+    const other = sessions.find((session) => session.id !== activeSession.id)
+    if (other) {
+      setSplitPair({ left: activeSession.id, right: other.id })
+    } else {
+      const session = createSession(selectedShell)
+      setSessions((current) => [...current, session])
+      setSplitPair({ left: activeSession.id, right: session.id })
+    }
+    setActionError("")
+  }, [activeSession, createSession, selectedShell, sessions, splitActive])
 
-    let output = ""
-    let isError = false
+  const handleRetry = useCallback((id) => {
+    setSessionStates((current) => ({ ...current, [id]: { status: "connecting", error: "" } }))
+    setCommandStates((current) => ({ ...current, [id]: "idle" }))
+    setSessions((current) =>
+      current.map((session) =>
+        session.id === id ? { ...session, retry: session.retry + 1 } : session,
+      ),
+    )
+  }, [])
 
+  const runAction = useCallback(async (action) => {
+    const handler = actionsRef.current.get(activeSessionId)?.[action]
+    if (!handler) return
     try {
-      if (command === "help") {
-        output = [
-          "Project workspace commands:",
-          "  help                       Show this list",
-          "  ls [path]                  List files in a folder",
-          "  cd [path]                  Change project directory",
-          "  pwd                        Show current project path",
-          "  tree [path]                Print the project tree",
-          "  cat <file>                 Print a text file",
-          "  head|tail [-n count] <file> Print the first or last lines",
-          "  grep <text> <file>          Find matching lines",
-          "  wc <file>                  Count lines, words, and characters",
-          "  touch <file>               Create an empty file",
-          "  mkdir <folder>             Create a folder",
-          "  rm [-r] <path>             Delete a file or folder",
-          "  open <file>                Open a file in the editor",
-          "  preview                    Open the HTML project preview",
-          "  echo <text>                Print text",
-          "  clear                      Clear terminal output",
-          "",
-          "Commands work inside this project only. This browser workspace cannot run",
-          "OS commands, install packages, or execute npm scripts.",
-        ].join("\n")
-      } else if (command === "pwd") {
-        output = `/${rootName}${cwd ? `/${cwd}` : ""}`
-      } else if (command === "echo") {
-        output = args.join(" ")
-      } else if (command === "ls" || command === "dir") {
-        const path = args.filter((arg) => !arg.startsWith("-")).join(" ") || "."
-        const node = findNode(root, resolveTarget(path))
-        if (!node) {
-          output = `ls: path not found: ${path}`
-          isError = true
-        } else if (node.type === "file") {
-          output = node.name
-        } else {
-          output =
-            node.children?.map((child) => `${child.name}${child.type === "folder" ? "/" : ""}`).join("  ") ||
-            "(empty folder)"
-        }
-      } else if (command === "cd") {
-        const path = argument || "/"
-        const targetPath = resolveTarget(path)
-        const node = findNode(root, targetPath)
-        if (!node || node.type !== "folder") {
-          output = `cd: directory not found: ${path}`
-          isError = true
-        } else {
-          setCwd(targetPath.join("/"))
-        }
-      } else if (command === "tree") {
-        const path = argument || "."
-        const node = findNode(root, resolveTarget(path))
-        if (!node || node.type !== "folder") {
-          output = `tree: directory not found: ${path}`
-          isError = true
-        } else {
-          output = [node.name, ...formatTree(node)].join("\n")
-        }
-      } else if (command === "cat" || command === "open") {
-        if (!argument) {
-          output = `${command}: provide a file path`
-          isError = true
-        } else {
-          const targetPath = resolveTarget(argument)
-          const node = findNode(root, targetPath)
-          if (!node || node.type !== "file") {
-            output = `${command}: file not found: ${argument}`
-            isError = true
-          } else if (command === "open") {
-            const row = rows.find((item) => item.node._id === node._id)
-            if (row) {
-              onOpenPath?.(row.relPath)
-              output = `Opened ${node.name}`
-            } else {
-              output = `open: could not resolve file path: ${argument}`
-              isError = true
-            }
-          } else {
-            output = await readFileContent(node)
-          }
-        }
-      } else if (command === "touch" || command === "mkdir") {
-        const path = argument
-        if (!path) {
-          output = `${command}: provide a name`
-          isError = true
-        } else {
-          const targetPath = resolveTarget(path)
-          const name = targetPath.pop()
-          const parent = findNode(root, targetPath)
-          const existing = parent?.children?.find(
-            (child) => child.name.toLowerCase() === name?.toLowerCase(),
-          )
-          if (!name || name === "." || name === ".." || !parent || parent.type !== "folder") {
-            output = `${command}: parent directory not found: ${path}`
-            isError = true
-          } else if (existing) {
-            output = `${command}: ${path} already exists`
-            isError = true
-          } else {
-            if (command === "mkdir") {
-              await createFolder({ projectId, name, parentId: parent._id })
-            } else {
-              await createFile({ projectId, name, parentId: parent._id })
-            }
-            await onRefresh?.()
-            output = `Created ${command === "mkdir" ? "folder" : "file"} ${path}`
-          }
-        }
-      } else if (command === "rm" || command === "rmdir") {
-        const recursive =
-          command === "rm" &&
-          (args.includes("-r") || args.includes("-rf") || args.includes("-fr"))
-        const path = args.filter((arg) => !arg.startsWith("-")).join(" ")
-        const targetPath = resolveTarget(path)
-        const node = findNode(root, targetPath)
-        if (!path || !node) {
-          output = `${command}: path not found: ${path}`
-          isError = true
-        } else if (node === root) {
-          output = `${command}: cannot remove the project root`
-          isError = true
-        } else if (command === "rmdir" && node.type !== "folder") {
-          output = `rmdir: ${path} is not a directory`
-          isError = true
-        } else if (command === "rmdir" && node.children?.length) {
-          output = `rmdir: ${path} is not empty`
-          isError = true
-        } else if (command === "rm" && node.type === "folder" && !recursive) {
-          output = `${command}: ${path} is a directory (use -r to remove it)`
-          isError = true
-        } else {
-          await deleteFile(node._id, projectId)
-          await onRefresh?.()
-          output = `Removed ${path}`
-        }
-      } else if (command === "head" || command === "tail") {
-        const countIndex = args.indexOf("-n")
-        const count = countIndex >= 0 ? Number(args[countIndex + 1]) : 10
-        const pathArgs =
-          countIndex >= 0
-            ? args.filter((_, index) => index !== countIndex && index !== countIndex + 1)
-            : args
-        const path = pathArgs.join(" ")
-        const node = findNode(root, resolveTarget(path))
-        if (!path || !node || node.type !== "file") {
-          output = `${command}: file not found: ${path}`
-          isError = true
-        } else if (!Number.isInteger(count) || count < 0) {
-          output = `${command}: line count must be a non-negative integer`
-          isError = true
-        } else {
-          const lines = (await readFileContent(node)).split(/\r?\n/)
-          output = (command === "head" ? lines.slice(0, count) : lines.slice(-count || lines.length)).join("\n")
-        }
-      } else if (command === "wc") {
-        const node = findNode(root, resolveTarget(argument))
-        if (!node || node.type !== "file") {
-          output = `wc: file not found: ${argument}`
-          isError = true
-        } else {
-          const content = await readFileContent(node)
-          const lines = content ? content.split(/\r?\n/).length : 0
-          const words = content.trim() ? content.trim().split(/\s+/).length : 0
-          output = `${lines} ${words} ${content.length} ${node.name}`
-        }
-      } else if (command === "grep") {
-        const filePath = args.at(-1)
-        const query = args.slice(0, -1).join(" ")
-        const node = findNode(root, resolveTarget(filePath ?? ""))
-        if (!query || !node || node.type !== "file") {
-          output = "grep: usage: grep <text> <file>"
-          isError = true
-        } else {
-          const matches = (await readFileContent(node))
-            .split(/\r?\n/)
-            .map((line, index) => ({ line, number: index + 1 }))
-            .filter(({ line }) => line.includes(query))
-          output = matches.map(({ line, number }) => `${number}:${line}`).join("\n") || "No matches found."
-        }
-      } else if (command === "preview") {
-        if (onPreview?.()) {
-          output = "Opened the project preview."
-        } else {
-          output = "preview: add an index.html file to this project first"
-          isError = true
-        }
-      } else if (command === "npm" || command === "node" || command === "npx") {
-        output = `${command}: package scripts and runtime commands cannot execute in this browser workspace. Use "preview" for an HTML project.`
-        isError = true
-      } else {
-        output = `${command}: command not found. Type "help" for available commands.`
-        isError = true
-      }
+      await handler()
+      setActionError("")
     } catch (error) {
-      console.error(`[terminal:${command}] ${error.message}`)
-      output = `${command}: ${error.response?.data?.message || error.message || "command failed"}`
-      isError = true
+      handleActionError(error)
     }
+  }, [activeSessionId, handleActionError])
 
-    const boundedOutput = clampOutput(output)
-    setEntries((current) => [
-      ...current.slice(-(MAX_TERMINAL_ENTRIES - 1)),
-      { id: nextIdRef.current++, command: trimmed, cwd: commandCwd, output: boundedOutput, isError },
-    ])
-  }
+  const handleSearch = useCallback(
+    (direction = "next") => {
+      if (!searchQuery) return
+      const search = actionsRef.current.get(activeSessionId)?.search
+      if (search && !search(searchQuery, direction)) {
+        setActionError("No matching text found in this terminal.")
+      } else {
+        setActionError("")
+      }
+    },
+    [activeSessionId, searchQuery],
+  )
 
-  const submit = async (event) => {
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
+
+  const handleResizeDown = (event) => {
+    if (maximized || event.button !== 0) return
     event.preventDefault()
-    const command = input
-    setInput("")
-    if (!command.trim()) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    resizeRef.current = { y: event.clientY, height }
+  }
 
-    historyRef.current = [...historyRef.current.slice(-(MAX_COMMAND_HISTORY - 1)), command]
-    historyPositionRef.current = historyRef.current.length
-    draftRef.current = ""
+  const handleResizeMove = (event) => {
+    if (!resizeRef.current || !onHeightChange) return
+    const maxHeight = Math.min(window.innerHeight * 0.72, 760)
+    const next = resizeRef.current.height + resizeRef.current.y - event.clientY
+    onHeightChange(Math.round(Math.min(maxHeight, Math.max(150, next))))
+  }
 
-    setBusy(true)
-    try {
-      await runCommand(command)
-    } finally {
-      setBusy(false)
-      inputRef.current?.focus()
+  const handleResizeUp = (event) => {
+    resizeRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
     }
   }
 
-  const handleInputKeyDown = (event) => {
-    if (event.key === "ArrowUp") {
-      event.preventDefault()
-      if (!historyRef.current.length) return
-      if (historyPositionRef.current === historyRef.current.length) draftRef.current = input
-      historyPositionRef.current = Math.max(0, historyPositionRef.current - 1)
-      setInput(historyRef.current[historyPositionRef.current] ?? "")
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault()
-      historyPositionRef.current = Math.min(historyRef.current.length, historyPositionRef.current + 1)
-      setInput(
-        historyPositionRef.current === historyRef.current.length
-          ? draftRef.current
-          : historyRef.current[historyPositionRef.current] ?? "",
-      )
-    } else if (event.key === "c" && event.ctrlKey) {
-      event.preventDefault()
-      setInput("")
-    }
+  const resizeWithKeyboard = (event) => {
+    if (!onHeightChange || maximized) return
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+    event.preventDefault()
+    const delta = event.key === "ArrowUp" ? 20 : -20
+    const maxHeight = Math.min(window.innerHeight * 0.72, 760)
+    onHeightChange(Math.round(Math.min(maxHeight, Math.max(150, height + delta))))
   }
 
   return (
     <section
-      aria-label="Project terminal"
-      className="flex h-[min(16rem,40dvh)] min-h-28 shrink-0 flex-col border-t border-line bg-[#1e1e1e] font-mono text-[12px] text-[#cccccc] dark:border-line-dark sm:h-64 sm:min-h-40"
+      aria-label="Integrated terminal"
+      style={maximized ? undefined : { height, maxHeight: "72vh" }}
+      className={`relative flex min-h-0 flex-col border-t border-line bg-panel dark:border-line-dark dark:bg-ink-950 ${
+        maximized ? "flex-1" : "shrink-0"
+      }`}
     >
-      <header className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 bg-[#181818] px-3">
-        <div className="flex h-full items-center gap-5">
-          <div
-            aria-current="page"
-            className="flex h-full items-center gap-2 border-b border-[#007fd4] text-[11px] font-medium text-[#e7e7e7]"
-          >
-            <SquareTerminal size={14} className="text-[#9da2a6]" />
-            TERMINAL
-          </div>
-          <span className="text-[10px] text-[#858585]">{rootName || "Project workspace"}</span>
+      {!maximized && (
+        <div
+          role="separator"
+          aria-label="Resize terminal panel"
+          aria-orientation="horizontal"
+          aria-valuenow={height}
+          aria-valuemin={150}
+          aria-valuemax={760}
+          tabIndex={0}
+          onPointerDown={handleResizeDown}
+          onPointerMove={handleResizeMove}
+          onPointerUp={handleResizeUp}
+          onPointerCancel={handleResizeUp}
+          onKeyDown={resizeWithKeyboard}
+          className="absolute -top-1 left-0 z-20 h-2 w-full cursor-row-resize touch-none"
+        >
+          <span className="mx-auto mt-0.5 block h-1 w-12 rounded-full bg-line transition-colors hover:bg-brand-400 dark:bg-line-dark" />
         </div>
-        <div className="flex items-center gap-1">
+      )}
+
+      <header className="flex min-h-10 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 dark:border-line-dark dark:bg-ink-900">
+        <div className="flex shrink-0 items-center gap-1.5 px-1 text-[10px] font-semibold tracking-[0.12em] text-subtle dark:text-faint">
+          <SquareTerminal size={14} />
+          <span className="hidden sm:inline">TERMINAL</span>
+        </div>
+
+        <div role="tablist" aria-label="Terminal sessions" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {sessions.map((session) => {
+            const state = sessionStates[session.id]?.status ?? "connecting"
+            const tabIsActive = session.id === activeSessionId
+            const statusClass = STATUS_BADGE[state]?.dot ?? STATUS_BADGE.connecting.dot
+            const tabCwd = cwdBySession[session.id]
+            return (
+              <div
+                key={session.id}
+                className={`group flex h-8 shrink-0 items-center border-b-2 ${
+                  tabIsActive
+                    ? "border-brand-500 bg-panel text-graphite dark:bg-ink-950 dark:text-mist"
+                    : "border-transparent text-subtle hover:bg-hover/70 dark:text-faint dark:hover:bg-ink-800/70"
+                }`}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tabIsActive}
+                  aria-label={`${session.name}, ${STATUS_BADGE[state]?.label ?? "Connecting"}`}
+                  title={tabCwd ? `${session.name} · ${tabCwd}` : session.name}
+                  onClick={() => selectSession(session.id)}
+                  className="flex h-full items-center gap-2 px-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400/60"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${statusClass}`} />
+                  <span>{session.name}</span>
+                  {commandStates[session.id] === "running" && (
+                    <span
+                      aria-label="Command running"
+                      title="Command running"
+                      className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Close ${session.name}`}
+                  title={`Close ${session.name}`}
+                  onClick={() => handleCloseSession(session.id)}
+                  className="mr-1 rounded p-1 text-subtle opacity-70 hover:bg-hover hover:text-graphite group-hover:opacity-100 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+
+        <span
+          title={activeCwd}
+          className="hidden shrink-0 items-center gap-1 text-[10px] text-subtle dark:text-faint lg:inline-flex"
+        >
+          <FolderOpen size={12} />
+          <span className="max-w-44 truncate">{formatCwd(activeCwd, projectName)}</span>
+        </span>
+
+        <span
+          title={activeState.error || badge.label}
+          className="hidden shrink-0 items-center gap-1.5 text-[10px] text-subtle dark:text-faint sm:inline-flex"
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
+          {badge.label}
+        </span>
+
+        {activeState.status === "ready" && (
+          <span
+            title={isRunning ? "A command is running in the active shell" : "The active shell is at its prompt"}
+            className={`hidden shrink-0 items-center gap-1 text-[10px] md:inline-flex ${
+              isRunning ? "text-amber-600 dark:text-amber-400" : "text-subtle dark:text-faint"
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${isRunning ? "animate-pulse bg-amber-400" : "bg-emerald-500/70"}`} />
+            {isRunning ? "Running" : "Ready"}
+          </span>
+        )}
+
+        <label
+          title="Shell used for new terminals"
+          className="hidden shrink-0 items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[10px] text-subtle dark:border-line-dark dark:text-faint md:inline-flex"
+        >
+          <span className="sr-only">Default shell for new terminals</span>
+          <SquareTerminal size={12} aria-hidden="true" />
+          <select
+            aria-label="Default shell for new terminals"
+            value={selectedShell}
+            onChange={(event) => setSelectedShell(event.target.value)}
+            className="cursor-pointer appearance-none bg-transparent pr-3 text-[10px] text-graphite outline-none dark:text-mist"
+          >
+            {SHELLS.map((shell) => (
+              <option key={shell.id} value={shell.id} className="bg-surface text-graphite dark:bg-ink-900 dark:text-mist">
+                {shell.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="relative flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            onClick={() => setEntries([])}
-            aria-label="Clear terminal"
-            title="Clear terminal"
-            className="rounded p-1 text-[#9da2a6] transition-colors hover:bg-white/10 hover:text-white"
+            onClick={() => handleAddSession()}
+            aria-label="New Terminal"
+            title={`New ${selectedShell} terminal`}
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-subtle hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
           >
-            <Trash2 size={13} />
+            <Plus size={14} />
+            <span className="hidden sm:inline">New</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchOpen((open) => !open)}
+            aria-label="Search terminal"
+            title="Search terminal (Ctrl+F)"
+            className={`rounded p-1.5 transition-colors hover:bg-hover dark:hover:bg-ink-800 ${
+              searchOpen ? "text-brand-500" : "text-subtle dark:text-faint"
+            }`}
+          >
+            <Search size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={handleSplit}
+            aria-label={splitActive ? "Close split terminal" : "Split terminal"}
+            aria-pressed={splitActive}
+            title={splitActive ? "Unsplit terminal" : "Split terminal"}
+            className={`rounded p-1.5 transition-colors hover:bg-hover dark:hover:bg-ink-800 ${
+              splitActive ? "text-brand-500" : "text-subtle dark:text-faint"
+            }`}
+          >
+            <Columns2 size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => runAction("copy")}
+            disabled={!hasSelection}
+            aria-label="Copy terminal selection"
+            title="Copy selection"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:cursor-not-allowed disabled:opacity-40 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <Copy size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => runAction("paste")}
+            aria-label="Paste into terminal"
+            title="Paste into terminal"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <Clipboard size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => runAction("interrupt")}
+            disabled={activeState.status !== "ready"}
+            aria-label="Interrupt running command"
+            title="Send Ctrl+C"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:cursor-not-allowed disabled:opacity-40 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <Ban size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => runAction("clear")}
+            aria-label="Clear terminal"
+            title="Clear terminal (Ctrl+L)"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <Trash2 size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMaximized}
+            aria-label={maximized ? "Restore terminal panel" : "Maximize terminal panel"}
+            title={maximized ? "Restore panel" : "Maximize panel"}
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label="More terminal actions"
+            aria-expanded={menuOpen}
+            title="More terminal actions"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <MoreHorizontal size={15} />
           </button>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close terminal"
-            title="Close terminal"
-            className="rounded p-1 text-[#9da2a6] transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="Close terminal panel"
+            title="Close terminal panel"
+            className="rounded p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
           >
             <X size={14} />
           </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label="More terminal actions"
+              className="absolute right-8 top-9 z-30 min-w-48 rounded-md border border-line bg-surface p-1 shadow-xl dark:border-line-dark dark:bg-ink-900"
+            >
+              {activeSession && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleRetry(activeSession.id)
+                      setMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-graphite hover:bg-hover dark:text-mist dark:hover:bg-ink-800"
+                  >
+                    <RotateCw size={13} />
+                    Restart active session
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleSplit()
+                      setMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-graphite hover:bg-hover dark:text-mist dark:hover:bg-ink-800"
+                  >
+                    <Columns2 size={13} />
+                    {splitActive ? "Close split pane" : "Split right"}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      void runAction("interrupt")
+                      setMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-graphite hover:bg-hover dark:text-mist dark:hover:bg-ink-800"
+                  >
+                    <Ban size={13} />
+                    Send Ctrl+C
+                  </button>
+                  <div className="my-1 h-px bg-line dark:bg-line-dark" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleCloseSession(activeSession.id)
+                      setMenuOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-graphite hover:bg-hover dark:text-mist dark:hover:bg-ink-800"
+                  >
+                    <X size={13} />
+                    Close active session
+                  </button>
+                </>
+              )}
+              <div className="my-1 h-px bg-line dark:bg-line-dark" />
+              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-subtle dark:text-faint">
+                New terminal shell
+              </p>
+              {SHELLS.map((shell) => (
+                <button
+                  key={shell.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSelectedShell(shell.id)
+                    handleAddSession(shell.id)
+                    setMenuOpen(false)
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-graphite hover:bg-hover dark:text-mist dark:hover:bg-ink-800"
+                >
+                  <SquareTerminal size={13} />
+                  New {shell.label} terminal
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </header>
 
-      <div ref={outputRef} className="min-h-0 flex-1 overflow-auto px-3 py-2.5">
-        <p className="mb-2 text-[#858585]">
-          NexPulse project terminal. Type <span className="text-[#ce9178]">help</span> for commands.
-        </p>
-        {entries.map((entry) => (
-          <div key={entry.id} className="mb-2">
-            <div className="flex gap-2">
-              <span className="select-none text-[#4ec9b0]" aria-hidden="true">
-                {rootName || "project"}{entry.cwd ? `/${entry.cwd}` : ""} $
-              </span>
-              <span className="whitespace-pre-wrap break-all text-[#d4d4d4]">{entry.command}</span>
-            </div>
-            {entry.output && (
-              <pre
-                className={`mt-1 whitespace-pre-wrap break-words pl-2 ${
-                  entry.isError ? "text-[#f48771]" : "text-[#cccccc]"
-                }`}
-              >
-                {entry.output}
-              </pre>
-            )}
-          </div>
-        ))}
-      </div>
+      {searchOpen && (
+        <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-2 dark:border-line-dark dark:bg-ink-950">
+          <Search size={13} className="shrink-0 text-subtle dark:text-faint" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={searchQuery}
+            onChange={(event) => {
+              const query = event.target.value
+              setSearchQuery(query)
+              setActionError("")
+              if (query) actionsRef.current.get(activeSessionId)?.search(query, "next")
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setSearchOpen(false)
+                actionsRef.current.get(activeSessionId)?.focus()
+              } else if (event.key === "Enter") {
+                handleSearch(event.shiftKey ? "previous" : "next")
+              }
+            }}
+            placeholder="Find in terminal"
+            aria-label="Find in terminal output"
+            className="min-w-0 flex-1 bg-transparent text-xs text-graphite outline-none placeholder:text-faint dark:text-mist"
+          />
+          <button
+            type="button"
+            onClick={() => handleSearch("previous")}
+            aria-label="Previous terminal match"
+            title="Previous match"
+            className="rounded p-1 text-subtle hover:bg-hover dark:text-faint dark:hover:bg-ink-800"
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSearch("next")}
+            aria-label="Next terminal match"
+            title="Next match"
+            className="rounded p-1 text-subtle hover:bg-hover dark:text-faint dark:hover:bg-ink-800"
+          >
+            <ChevronDown size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(false)
+              actionsRef.current.get(activeSessionId)?.focus()
+            }}
+            aria-label="Close terminal search"
+            title="Close search"
+            className="rounded p-1 text-subtle hover:bg-hover dark:text-faint dark:hover:bg-ink-800"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
-      <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-white/10 px-3 py-2">
-        <span className="max-w-[45%] truncate text-[#4ec9b0]" title={`/${rootName}${cwd ? `/${cwd}` : ""}`}>
-          {rootName || "project"}{cwd ? `/${cwd}` : ""}
-        </span>
-        <span className="select-none text-[#4ec9b0]" aria-hidden="true">$</span>
-        <input
-          ref={inputRef}
-          autoFocus
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={handleInputKeyDown}
-          disabled={busy}
-          aria-label="Project terminal command"
-          autoComplete="off"
-          spellCheck="false"
-          className="min-w-0 flex-1 bg-transparent text-[#d4d4d4] outline-none placeholder:text-[#858585] disabled:opacity-60"
-          placeholder="Type a command..."
-        />
-      </form>
+      {(activeState.error || actionError) && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between border-b border-red-500/20 bg-red-500/10 px-3 py-1 text-[11px] text-red-600 dark:text-red-300"
+        >
+          <span className="truncate">{actionError || activeState.error}</span>
+          {["error", "disconnected", "terminated"].includes(activeState.status) ? (
+            <button
+              type="button"
+              onClick={() => activeSession && handleRetry(activeSession.id)}
+              className="ml-2 shrink-0 font-medium underline hover:no-underline"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-panel dark:bg-ink-950">
+        {sessions.map((session) => {
+          const tabIsActive = session.id === activeSessionId
+          const splitPane = splitActive
+            ? session.id === splitPair.left
+              ? "left"
+              : session.id === splitPair.right
+                ? "right"
+                : null
+            : null
+          return (
+            <TerminalView
+              key={`${session.id}-${session.retry}`}
+              session={session}
+              projectId={projectId}
+              theme={theme}
+              active={tabIsActive}
+              splitPane={splitPane}
+              onStateChange={onStateChange}
+              onActions={onActions}
+              onSelectionChange={onSelectionChange}
+              onSearchRequested={handleSearchRequested}
+              onActionError={handleActionError}
+              onAuthenticationRequired={onAuthenticationRequired}
+              onFilesChanged={onFilesChanged}
+              onCwdChange={onCwdChange}
+              onCommandStateChange={onCommandStateChange}
+              onActivate={selectSession}
+            />
+          )
+        })}
+      </div>
     </section>
   )
 }

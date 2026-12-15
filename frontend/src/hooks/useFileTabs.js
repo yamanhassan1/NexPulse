@@ -8,6 +8,7 @@ const MAX_RESTORED_TABS = 12
 
 const recentsKey = (projectId) => `nexpulse:recents:${projectId}`
 const tabsKey = (projectId) => `nexpulse:tabs:${projectId}`
+const draftKey = (projectId, fileId) => `nexpulse:draft:${projectId}:${fileId}`
 
 const readJson = (key, fallback) => {
   try {
@@ -96,11 +97,12 @@ export function useFileTabs({ projectId, pushToast }) {
         const data = await getFile(id, { projectId, signal: controller.signal })
         if (!mountedRef.current) return null
         const text = typeof data?.content === "string" ? data.content : ""
+        const draft = readJson(draftKey(projectId, id), null)
         const nextBuffer = {
-          value: text,
+          value: typeof draft?.value === "string" ? draft.value : text,
           saved: text,
           sourceRevision: data?.sourceRevision || "",
-          status: "ready",
+          status: typeof draft?.value === "string" && draft.value !== text ? "dirty" : "ready",
           error: "",
         }
         buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
@@ -147,9 +149,9 @@ export function useFileTabs({ projectId, pushToast }) {
   }, [projectId, session])
 
   const saveNow = useCallback(
-    async (id, { pruneAfterSave = false } = {}) => {
+    async (id, { pruneAfterSave = false, overwrite = false } = {}) => {
       const buffer = buffersRef.current[id]
-      if (!buffer || buffer.status === "loading" || buffer.status === "error" || buffer.status === "conflict") return
+      if (!buffer || buffer.status === "loading" || (!overwrite && buffer.status === "conflict")) return
       if (buffer.value === buffer.saved) {
         if (pruneAfterSave) {
           setBuffers((current) => {
@@ -173,7 +175,7 @@ export function useFileTabs({ projectId, pushToast }) {
         const result = await updateFile(id, {
           projectId,
           content: text,
-          ...(buffer.sourceRevision ? { baseRevision: buffer.sourceRevision } : {}),
+          ...(!overwrite && buffer.sourceRevision ? { baseRevision: buffer.sourceRevision } : {}),
         })
         if (!mountedRef.current) return
         setBuffers((current) => {
@@ -195,14 +197,19 @@ export function useFileTabs({ projectId, pushToast }) {
             },
           }
         })
+        window.localStorage.removeItem(draftKey(projectId, id))
       } catch (error) {
         console.error(`[save] ${error.message}`)
         if (!mountedRef.current) return
+        const status = error.response?.status === 409 ? "conflict" : "error"
+        const message = error.response?.status === 409
+          ? "This file changed after it was opened. Reload it, keep your local copy, or overwrite the server version."
+          : "Could not save changes. Your local draft is preserved."
         setBuffers((current) =>
           current[id]
             ? {
                 ...current,
-                [id]: { ...current[id], status: "error", error: "Could not save changes." },
+                [id]: { ...current[id], status, error: message },
               }
             : current,
         )
@@ -414,6 +421,14 @@ export function useFileTabs({ projectId, pushToast }) {
 
   const updateValue = useCallback(
     (id, value) => {
+      const current = buffersRef.current[id]
+      if (current) {
+        writeJson(draftKey(projectId, id), {
+          value,
+          saved: current.saved,
+          sourceRevision: current.sourceRevision,
+        })
+      }
       setBuffers((current) => {
         const buffer = current[id]
         if (!buffer) return current
@@ -429,7 +444,7 @@ export function useFileTabs({ projectId, pushToast }) {
       })
       scheduleSave(id)
     },
-    [scheduleSave],
+    [projectId, scheduleSave],
   )
 
   const removeDeletedFile = useCallback(
@@ -466,6 +481,56 @@ export function useFileTabs({ projectId, pushToast }) {
       return true
     },
     [projectId],
+  )
+
+  const reloadBuffer = useCallback(
+    async (id) => {
+      const buffer = buffersRef.current[id]
+      if (!buffer) return
+      try {
+        const data = await getFile(id, { projectId })
+        const text = typeof data?.content === "string" ? data.content : ""
+        const nextBuffer = {
+          value: text,
+          saved: text,
+          sourceRevision: data?.sourceRevision || "",
+          status: "ready",
+          error: "",
+        }
+        buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+        setBuffers((current) => ({ ...current, [id]: nextBuffer }))
+        window.localStorage.removeItem(draftKey(projectId, id))
+        pushToast("File reloaded. The discarded local copy cannot be recovered.", { variant: "info" })
+      } catch (error) {
+        pushToast(error.response?.status === 404
+          ? "This file no longer exists."
+          : "Could not reload the file. Try again.", { variant: "error" })
+      }
+    },
+    [projectId, pushToast],
+  )
+
+  const keepLocalBuffer = useCallback(
+    (id) => {
+      const buffer = buffersRef.current[id]
+      if (!buffer) return
+      const nextBuffer = { ...buffer, status: "conflict", error: "Local copy preserved. Reload, overwrite the server copy, or export it manually." }
+      buffersRef.current = { ...buffersRef.current, [id]: nextBuffer }
+      setBuffers((current) => ({ ...current, [id]: nextBuffer }))
+      writeJson(draftKey(projectId, id), {
+        value: buffer.value,
+        saved: buffer.saved,
+        sourceRevision: buffer.sourceRevision,
+      })
+    },
+    [projectId],
+  )
+
+  const overwriteBuffer = useCallback(
+    async (id) => {
+      await saveNow(id, { overwrite: true })
+    },
+    [saveNow],
   )
 
   const syncRemoteChanges = useCallback(
@@ -608,6 +673,9 @@ export function useFileTabs({ projectId, pushToast }) {
       saveNow,
       clearRecents,
       syncRemoteChanges,
+      reloadBuffer,
+      keepLocalBuffer,
+      overwriteBuffer,
     }),
     [
       session.tabs,
@@ -629,6 +697,9 @@ export function useFileTabs({ projectId, pushToast }) {
       saveNow,
       clearRecents,
       syncRemoteChanges,
+      reloadBuffer,
+      keepLocalBuffer,
+      overwriteBuffer,
     ],
   )
 }

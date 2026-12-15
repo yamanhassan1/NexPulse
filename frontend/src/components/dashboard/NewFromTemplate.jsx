@@ -22,6 +22,7 @@ import {
   findTemplate,
   normaliseTemplateName,
 } from "../../utils/boilerplates"
+import { useDialogFocus } from "../../hooks/useDialogFocus"
 
 const CATEGORY_ICONS = {
   React: Component,
@@ -52,6 +53,15 @@ function NewFromTemplate({ projectId, tree = [], rootId, defaultParentId, onClos
   const { pushToast } = useToast()
   const searchRef = useRef(null)
   const nameRef = useRef(null)
+  const dialogRef = useRef(null)
+  const [creating, setCreating] = useState(false)
+  useDialogFocus({
+    open: true,
+    dialogRef,
+    initialFocusRef: searchRef,
+    onClose,
+    closeDisabled: creating,
+  })
 
   const firstTemplate = TEMPLATES[0]
   const [query, setQuery] = useState("")
@@ -59,7 +69,6 @@ function NewFromTemplate({ projectId, tree = [], rootId, defaultParentId, onClos
   const [selectedId, setSelectedId] = useState(firstTemplate?.id ?? "")
   const [name, setName] = useState(firstTemplate?.suggestedName ?? "")
   const [parentId, setParentId] = useState(defaultParentId || rootId || "")
-  const [creating, setCreating] = useState(false)
   const [error, setError] = useState("")
 
   const selected = findTemplate(selectedId) ?? firstTemplate
@@ -80,14 +89,6 @@ function NewFromTemplate({ projectId, tree = [], rootId, defaultParentId, onClos
     const timer = setTimeout(() => searchRef.current?.focus(), 0)
     return () => clearTimeout(timer)
   }, [])
-
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      if (event.key === "Escape" && !creating) onClose?.()
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [creating, onClose])
 
   const select = (template) => {
     setSelectedId(template.id)
@@ -207,6 +208,7 @@ function NewFromTemplate({ projectId, tree = [], rootId, defaultParentId, onClos
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[80] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"

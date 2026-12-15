@@ -40,6 +40,11 @@ function EditorStatusBar({
   saveStatus = "saved",
   eol = "LF",
   onOpenCommands,
+  saveError = "",
+  onRetrySave,
+  onReloadConflict,
+  onKeepLocalConflict,
+  onOverwriteConflict,
 }) {
   const [open, setOpen] = useState(false)
   const panelRef = useRef(null)
@@ -105,7 +110,11 @@ function EditorStatusBar({
         <span>UTF-8</span>
         <span title="Detected from the file">{eol}</span>
         <span
-          title={saveStatus === "conflict" ? "Resolve the AI/local edit conflict before saving" : undefined}
+          title={saveStatus === "conflict"
+            ? saveError || "Resolve the AI/local edit conflict before saving"
+            : saveStatus === "error"
+              ? saveError
+              : undefined}
           className={
             saveStatus === "error" || saveStatus === "conflict"
               ? "text-red-600 dark:text-red-400"
@@ -114,6 +123,22 @@ function EditorStatusBar({
         >
           {saveLabel}
         </span>
+        {saveStatus === "error" && (
+          <button
+            type="button"
+            onClick={onRetrySave}
+            className="rounded px-1.5 text-[10px] font-medium text-red-600 underline hover:no-underline dark:text-red-400"
+          >
+            Retry save
+          </button>
+        )}
+        {saveStatus === "conflict" && (
+          <span className="flex items-center gap-1" aria-live="polite">
+            <button type="button" onClick={onReloadConflict} className="rounded px-1 text-[10px] underline hover:no-underline">Reload</button>
+            <button type="button" onClick={onKeepLocalConflict} className="rounded px-1 text-[10px] underline hover:no-underline">Keep local</button>
+            <button type="button" onClick={onOverwriteConflict} className="rounded px-1 text-[10px] font-medium text-red-600 underline hover:no-underline dark:text-red-400">Overwrite</button>
+          </span>
+        )}
 
         {onOpenCommands && (
           <button

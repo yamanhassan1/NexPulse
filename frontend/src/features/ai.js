@@ -164,7 +164,10 @@ export const chat = async function* (
       } catch {
         detail = null;
       }
-      throw new Error(detail?.message || `AI request failed (${response.status})`);
+      const error = new Error(detail?.message || `AI request failed (${response.status})`);
+      error.status = response.status;
+      error.conflict = detail?.conflict || null;
+      throw error;
     }
     if (!response.body) {
       throw new Error("AI response did not include a stream");

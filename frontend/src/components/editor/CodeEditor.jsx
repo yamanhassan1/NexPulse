@@ -41,6 +41,11 @@ function CodeEditor({
   projectId = "",
   ariaLabel = "Code",
   onEditorContextChange,
+  saveError = "",
+  onRetrySave,
+  onReloadConflict,
+  onKeepLocalConflict,
+  onOverwriteConflict,
 }) {
   const [position, setPosition] = useState({ line: 1, column: 1 })
   const [selectionLength, setSelectionLength] = useState(0)
@@ -340,6 +345,11 @@ function CodeEditor({
         saveStatus={saveStatus}
         eol={eol}
         onOpenCommands={() => setPalette(true)}
+        saveError={saveError}
+        onRetrySave={onRetrySave}
+        onReloadConflict={onReloadConflict}
+        onKeepLocalConflict={onKeepLocalConflict}
+        onOverwriteConflict={onOverwriteConflict}
       />
 
       {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}

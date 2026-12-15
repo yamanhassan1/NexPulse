@@ -1,0 +1,30 @@
+# NexPulse interactive bash configuration.
+# The entrypoint exports project-scoped cache paths; this file adds the prompt,
+# working-directory reporting (OSC 7) and command lifecycle reporting (OSC 133)
+# consumed by the xterm.js frontend.
+
+if [ -n "${NPM_CONFIG_PREFIX:-}" ]; then
+  case ":$PATH:" in
+    *":${NPM_CONFIG_PREFIX}/bin:"*) ;;
+    *) PATH="${NPM_CONFIG_PREFIX}/bin:${PATH}" ;;
+  esac
+  export PATH
+fi
+
+cd /workspace 2>/dev/null || true
+shopt -s checkwinsize
+
+# OSC 7: report the live working directory so the terminal header can display it.
+# OSC 133: report prompt (A), command start (C) and command finished (D) so the
+# frontend can show a Running/Ready execution indicator.
+__nexpulse_prompt() {
+  local exit_code=$?
+  printf '\033]133;D;%s\007' "$exit_code"
+  printf '\033]7;file://%s%s\007' "${HOSTNAME:-nexpulse}" "$PWD"
+  printf '\033]133;A\007'
+  return $exit_code
+}
+
+PROMPT_COMMAND="__nexpulse_prompt"
+PS0=$'\e]133;C\a'
+PS1='\[\033[01;32m\]\w\[\033[00m\] \$ '

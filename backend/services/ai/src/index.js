@@ -13,6 +13,7 @@ import {
 } from "../../../shared/src/http/gracefulShutdown.js";
 import { closeRedis, isRedisReady } from "../../../shared/src/redis/redis.js";
 import router from "./routes/ai.route.js";
+import { initializeBillingDatabase } from "./billing/init.js";
 
 const port = process.env.PORT || 8004;
 
@@ -59,9 +60,26 @@ app.use(createErrorHandler("ai"));
 
 assertInternalSecret("ai");
 
-const server = app.listen(port, listenHost(), () => {
-  connectDb();
+const server = app.listen(port, listenHost(), async () => {
   console.log(`ai service running at ${listenHost()}:${port}`);
+
+  const connected = await connectDb();
+  if (!connected) return;
+
+  try {
+    const billing = await initializeBillingDatabase();
+    console.log(
+      `[ai] billing database ready: plans +${billing.plans.inserted}, ` +
+        `packs +${billing.creditPacks.inserted}, ` +
+        `trial policies +${billing.trialPolicies.inserted}`,
+    );
+  } catch (error) {
+    console.error(`[ai] billing initialization failed: ${error.message}`);
+    // Missing indexes or seed documents are not safe to run without: fail the
+    // process so orchestration surfaces the deployment error instead of serving
+    // billing-dependent traffic with incomplete constraints.
+    process.exit(1);
+  }
 });
 
 configureServerTimeouts(server, { requestTimeoutMs: 180000 });

@@ -73,7 +73,11 @@ function SignIn() {
     navigate(from, { replace: true })
   }
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (event) => {
+    event?.preventDefault()
+    if (busy) {
+      return
+    }
     setGoogleLoading(true)
     resetFeedback()
     try {
@@ -86,7 +90,7 @@ function SignIn() {
       ) {
         return
       }
-      console.error(`[login] ${err.message}`)
+      console.error(`[login] ${err?.code || 'unknown'} ${err?.message || err}`)
       setError(authErrorMessage(err, 'Sign-in failed. Check your connection and try again.'))
     } finally {
       setGoogleLoading(false)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import {
   Check,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { useTheme } from "../../hooks/themeContext"
 import { normaliseTheme } from "../../themes/themes"
+import { useDialogFocus } from "../../hooks/useDialogFocus"
 
 const PREVIEW_LINES = [
   [{ text: "// preview", type: "comment" }],
@@ -41,29 +42,8 @@ const PREVIEW_LINES = [
 ]
 
 const syntaxColour = (theme, type) => {
-  const s = theme.syntax
-  switch (type) {
-    case "comment":
-      return s.comment
-    case "keyword":
-      return s.keyword
-    case "fn":
-      return s.fn
-    case "string":
-      return s.string
-    case "number":
-      return s.number
-    case "tag":
-      return s.tag
-    case "attr":
-      return s.attr
-    case "class":
-      return s.klass
-    case "operator":
-      return s.operator
-    default:
-      return theme.fg
-  }
+  void type
+  return theme.fg
 }
 
 function ThemePreview({ theme }) {
@@ -117,6 +97,8 @@ function ThemeSwitcher() {
   const [filter, setFilter] = useState("all")
   const [editing, setEditing] = useState(null)
   const [importError, setImportError] = useState("")
+  const dialogRef = useRef(null)
+  const searchRef = useRef(null)
 
   const close = useCallback(() => {
     setEditing(null)
@@ -125,15 +107,12 @@ function ThemeSwitcher() {
     setFilter("all")
     closeSwitcher()
   }, [closeSwitcher])
-
-  useEffect(() => {
-    if (!switcherOpen) return undefined
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") close()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [close, switcherOpen])
+  useDialogFocus({
+    open: switcherOpen,
+    dialogRef,
+    initialFocusRef: searchRef,
+    onClose: close,
+  })
 
   const visible = useMemo(() => {
     const search = query.trim().toLowerCase()
@@ -182,6 +161,7 @@ function ThemeSwitcher() {
           />
 
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Theme gallery"
@@ -194,6 +174,7 @@ function ThemeSwitcher() {
             <div className="flex items-center gap-2 border-b border-line px-3 py-2.5 dark:border-line-dark">
               <Search size={14} className="shrink-0 text-subtle dark:text-faint" />
               <input
+                ref={searchRef}
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}

@@ -96,6 +96,11 @@ function FileViewer({
   eol = "LF",
   projectId = "",
   onEditorContextChange,
+  saveError = "",
+  onRetrySave,
+  onReloadConflict,
+  onKeepLocalConflict,
+  onOverwriteConflict,
 }) {
   const name = file?.name ?? ""
 
@@ -142,6 +147,11 @@ function FileViewer({
       readOnly={preview || readOnly}
       ariaLabel={preview ? `Preview of ${name}` : `Contents of ${name}`}
       onEditorContextChange={onEditorContextChange}
+      saveError={saveError}
+      onRetrySave={onRetrySave}
+      onReloadConflict={onReloadConflict}
+      onKeepLocalConflict={onKeepLocalConflict}
+      onOverwriteConflict={onOverwriteConflict}
     />
   )
 }

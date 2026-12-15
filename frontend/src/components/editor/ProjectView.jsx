@@ -1,5 +1,5 @@
+import { memo, lazy, useCallback, useEffect, useMemo, useState, Suspense } from "react"
 import { AnimatePresence } from "motion/react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useDispatch, useSelector } from "react-redux"
 import ActivityBar from "./ActivityBar"
 import EditorHeader from "./EditorHeader"
@@ -9,26 +9,22 @@ import Explorer from "./Explorer"
 import FileViewer from "./FileViewer"
 import AiChatSidebar from "./AiChatSidebar"
 import Preview from "./Preview"
-import ProjectTerminal from "./ProjectTerminal"
+const ProjectTerminal = lazy(() => import("./ProjectTerminal"))
 import NewFromTemplate from "../dashboard/NewFromTemplate"
 import QuickOpen from "./QuickOpen"
 import TopBar from "./TopBar"
 import { getProjectById } from "../../features/project"
-import { getTree, getFile, copyNode, moveNode, importFiles, exportProject } from "../../features/file"
-import {
-  buildImportPayload,
-  describeSkipped,
-  readDroppedItems,
-} from "../../utils/localFiles"
+import { getTree, copyNode, moveNode, importFiles, exportProject } from "../../features/file"
+import { buildImportPayload, describeSkipped, readDroppedItems } from "../../utils/localFiles"
 import { buildProjectEntries, createZip, suggestedFileName } from "../../utils/zip"
-import { setCurrentProject } from "../../redux/projectSlice"
+import { clearProjects, setCurrentProject } from "../../redux/projectSlice"
+import { setUserData } from "../../redux/userSlice"
 import { useFileTabs } from "../../hooks/useFileTabs"
 import { useToast } from "../../hooks/toastContext"
 import { flattenTree } from "../../utils/fileTree"
 import { languageOf } from "../../utils/highlight"
 import { canFormat, formatCode } from "../../utils/formatCode"
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../../utils/editorSettings"
-import { isEditableTarget, matchesShortcut } from "../../utils/shortcuts"
+import { loadSettings, saveSettings } from "../../utils/editorSettings"
 import { runEditorCommand } from "./editorConfig"
 
 const fetchTree = async (projectId) => {
@@ -40,16 +36,20 @@ function ProjectView({ projectId }) {
   const dispatch = useDispatch()
   const { pushToast } = useToast()
   const currentProject = useSelector((state) => state.project.currentProject)
+  const projectName = currentProject?.name ?? ""
 
   const [showExplorer, setShowExplorer] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 640,
   )
   const [showAiChat, setShowAiChat] = useState(false)
-  const [aiProposalApplying, setAiProposalApplying] = useState(false)
   const [showTerminal, setShowTerminal] = useState(false)
+  const [aiProposalApplying, setAiProposalApplying] = useState(false)
+  const [terminalHeight, setTerminalHeightState] = useState(260)
+  const [terminalMaximized, setTerminalMaximized] = useState(false)
   const [tree, setTree] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [treeError, setTreeError] = useState("")
+  const rootId = tree.find((node) => node.type === "folder")?._id ?? null
   const [quickOpen, setQuickOpen] = useState(false)
   const [revealIds, setRevealIds] = useState([])
   const [revealTarget, setRevealTarget] = useState(null)
@@ -58,11 +58,20 @@ function ProjectView({ projectId }) {
   const [exporting, setExporting] = useState(false)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [templateParentId, setTemplateParentId] = useState(null)
+  const [editorContext, setEditorContext] = useState(null)
   const [activeMode, setActiveMode] = useState("editor")
 
   const editor = useFileTabs({ projectId, pushToast })
   const syncRemoteChanges = editor.syncRemoteChanges
 
+  // -------------------------------------------------------------------------
+  // Layout-integrated toggle handlers
+  // -------------------------------------------------------------------------
+
+  const handleTerminalAuthenticationRequired = useCallback(() => {
+    dispatch(setUserData(null))
+    dispatch(clearProjects())
+  }, [dispatch])
 
   const rows = useMemo(() => flattenTree(tree), [tree])
   const files = useMemo(() => rows.filter((row) => row.node.type === "file"), [rows])
@@ -87,6 +96,30 @@ function ProjectView({ projectId }) {
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.id === editor.activeId) ?? null,
     [tabs, editor.activeId],
+  )
+
+  // The tree row behind the active tab: gives the viewer the real node
+  // (name, encoding, type) and the folder chain used when creating files.
+  const activeRow = useMemo(
+    () => (activeTab ? rowByPath.get(activeTab.relPath) ?? null : null),
+    [activeTab, rowByPath],
+  )
+  const relativePath = activeTab?.relPath ?? ""
+
+  const handleOpen = useCallback(
+    (row) => {
+      if (row?.node?.type === "file") editor.openFile(row)
+    },
+    [editor],
+  )
+
+  const handleOpenRecent = useCallback(
+    (item) => {
+      if (!item) return
+      const row = rowById.get(item.id) ?? rowByPath.get(item.relPath)
+      if (row) editor.openFile(row)
+    },
+    [editor, rowById, rowByPath],
   )
 
   const segments = useMemo(() => {
@@ -130,6 +163,32 @@ function ProjectView({ projectId }) {
       }
     },
     [loadTree, syncRemoteChanges],
+  )
+
+  const handleTerminalFilesChanged = useCallback(
+    async (changes) => {
+      const nextTree = await loadTree()
+      if (!nextTree) return
+      const rowsById = new Map(
+        flattenTree(nextTree).map((row) => [String(row.node._id), row]),
+      )
+      const editorChanges = changes
+        .filter((change) => {
+          if (change.operation === "create_file") return false
+          if (change.operation === "delete_file") {
+            return editor.tabs.some((tab) => tab.id === change.fileId)
+          }
+          return true
+        })
+        .map((change) => {
+          const row = rowsById.get(String(change.fileId))
+          return row
+            ? { ...change, name: row.node.name, relPath: row.relPath }
+            : change
+        })
+      await syncRemoteChanges(editorChanges)
+    },
+    [editor.tabs, loadTree, syncRemoteChanges],
   )
 
   useEffect(() => {
@@ -192,112 +251,6 @@ function ProjectView({ projectId }) {
         console.error(`[clipboard] ${error.message}`)
         pushToast("Could not copy to the clipboard.", { variant: "error" })
       }
-    },
-    [pushToast],
-  )
-
-  const activeRow = activeTab ? rowByPath.get(activeTab.relPath) : null
-  const relativePath = activeRow?.relPath ?? activeTab?.relPath ?? ""
-  // Report what the file actually uses rather than always claiming LF.
-  const activeValue = editor.activeBuffer?.value ?? ""
-  const eol = useMemo(() => (activeValue.includes("\r\n") ? "CRLF" : "LF"), [activeValue])
-  const [editorCursorSelection, setEditorCursorSelection] = useState({
-    fileId: null,
-    cursor: null,
-    selection: null,
-  })
-  const handleEditorContextChange = useCallback(
-    (context) => setEditorCursorSelection({ fileId: editor.activeId, ...context }),
-    [editor.activeId],
-  )
-  const editorContext = useMemo(
-    () =>
-      activeTab && !["loading", "error", "conflict"].includes(editor.activeBuffer?.status)
-        ? {
-            filePath: activeTab.relPath,
-            fileId: activeTab.id,
-            content: activeValue,
-            sourceRevision: editor.activeBuffer?.sourceRevision || "",
-            selection:
-              editorCursorSelection.fileId === editor.activeId
-                ? editorCursorSelection.selection
-                : null,
-            cursor:
-              editorCursorSelection.fileId === editor.activeId
-                ? editorCursorSelection.cursor
-                : null,
-            bufferStatus:
-              editor.activeBuffer?.value !== editor.activeBuffer?.saved ? "dirty" : "saved",
-          }
-        : null,
-    [activeTab, activeValue, editor.activeBuffer, editor.activeId, editorCursorSelection],
-  )
-
-  const handleOpen = useCallback(
-    (entry) => {
-      editor.openFile(entry)
-      setQuickOpen(false)
-    },
-    [editor],
-  )
-
-  const handleOpenRecent = useCallback(
-    (recent) => {
-      const row = rowById.get(recent.id) ?? rowByPath.get(recent.relPath)
-      if (row) editor.openFile(row)
-      else pushToast("That file is no longer in this project.", { variant: "error" })
-    },
-    [editor, pushToast, rowById, rowByPath],
-  )
-
-  const rootId = tree.find((node) => node.type === "folder")?._id ?? null
-
-  const openTemplates = useCallback(
-    (parentId) => {
-      setTemplateParentId(parentId ?? rootId)
-      setTemplateOpen(true)
-    },
-    [rootId],
-  )
-
-  const handleTemplateCreated = useCallback(
-    (entries) => {
-      loadTree()
-      if (entries[0]) editor.openFile(entries[0])
-    },
-    [editor, loadTree],
-  )
-
-  const handleOpenPath = useCallback(
-    (targetPath) => {
-      const row =
-        rowByPath.get(targetPath) ??
-        rows.find((entry) => entry.relPath.toLowerCase() === targetPath.toLowerCase())
-
-      if (row?.node?.type === "file") {
-        editor.openFile(row)
-        return
-      }
-
-      pushToast(`Could not find ${targetPath} in this project.`, { variant: "error" })
-    },
-    [editor, pushToast, rowByPath, rows],
-  )
-
-  const handleTerminalPreview = useCallback(() => {
-    const entry = files.find((row) => row.node.name.toLowerCase() === "index.html")
-    if (!entry) return false
-
-    setActiveMode("preview")
-    handleOpenPath(entry.relPath)
-    return true
-  }, [files, handleOpenPath])
-
-  const copyToClipboard = useCallback(
-    (node) => {
-      if (!node) return
-      setClipboard({ mode: "copy", id: node._id, name: node.name })
-      pushToast(`“${node.name}” ready to paste.`, { variant: "info" })
     },
     [pushToast],
   )
@@ -419,8 +372,14 @@ function ProjectView({ projectId }) {
     pushToast("Formatted.", { variant: "success" })
   }, [activeTab, aiProposalApplying, editor, pushToast])
 
-  // Format-on-save applies to explicit saves; the background autosave stays
-  // silent so typing never gets rewritten under the caret.
+  // EditorHeader buttons emit logical ids ("undo", "find", …); CodeEditor
+  // registers the handler that knows how to execute them, so forward through
+  // the shared dispatcher instead of re-implementing commands here.
+  const handleEditorCommand = useCallback((commandId) => {
+    if (!commandId) return
+    runEditorCommand(commandId)
+  }, [])
+
   const handleSave = useCallback(() => {
     if (aiProposalApplying) return
     if (!editor.activeId) return
@@ -437,125 +396,46 @@ function ProjectView({ projectId }) {
     requestAnimationFrame(() => editor.saveNow(editor.activeId))
   }, [activeTab, aiProposalApplying, editor, settings.formatOnSave])
 
-  const handleEditorCommand = useCallback(
-    (commandId, arg) => {
-      if (!editor.activeId || aiProposalApplying) return
-      runEditorCommand(commandId, arg)
+  const openTemplates = useCallback(
+    (parentId) => {
+      setTemplateParentId(parentId ?? rootId)
+      setTemplateOpen(true)
     },
-    [aiProposalApplying, editor],
+    [rootId],
   )
 
-  useEffect(() => {
-    saveSettings(settings)
-  }, [settings])
+  const handleTemplateCreated = useCallback(
+    (entries) => {
+      loadTree()
+      if (entries[0]) editor.openFile(entries[0])
+    },
+    [editor, loadTree],
+  )
 
-  // Workspace shortcuts. CodeEditor owns text-editing commands; this layer owns
-  // file, layout and editor commands so they work from the tree, tabs and
-  // editor alike. The registry keeps advertised bindings in one place.
-  const { activeId, closeTab, closeAll, reopenClosed } = editor
-  const chordRef = useRef({ key: "", until: 0 })
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      if (matchesShortcut(event, "formatDocument")) {
-        event.preventDefault()
-        handleFormat()
+  const handleOpenPath = useCallback(
+    (targetPath) => {
+      const row =
+        rowByPath.get(targetPath) ??
+        rows.find((entry) => entry.relPath.toLowerCase() === targetPath.toLowerCase())
+
+      if (row?.node?.type === "file") {
+        editor.openFile(row)
         return
       }
 
-      const meta = event.metaKey || event.ctrlKey
-      if (!meta) return
-      const key = event.key.toLowerCase()
-      const editing = isEditableTarget(event.target)
+      pushToast(`Could not find ${targetPath} in this project.`, { variant: "error" })
+    },
+    [editor, pushToast, rowByPath, rows],
+  )
 
-      // Leave native copy/cut/paste alone while a text field has focus.
-      if (editing && !event.shiftKey && !event.altKey && ["c", "x", "v"].includes(key)) return
-
-      const chord = chordRef.current
-      if (chord.key && Date.now() < chord.until) {
-        chordRef.current = { key: "", until: 0 }
-        if (chord.key === "k" && key === "w") {
-          event.preventDefault()
-          closeAll()
-          return
-        }
-      }
-
-      if (matchesShortcut(event, "closeAllTabs")) {
-        event.preventDefault()
-        closeAll()
-        return
-      }
-      if (meta && key === "k" && !event.shiftKey && !event.altKey) {
-        event.preventDefault()
-        chordRef.current = { key: "k", until: Date.now() + 1200 }
-        return
-      }
-
-      if (matchesShortcut(event, "newFile")) {
-        event.preventDefault()
-        openTemplates(rootId)
-      } else if (matchesShortcut(event, "quickOpen")) {
-        event.preventDefault()
-        setQuickOpen(true)
-      } else if (matchesShortcut(event, "save")) {
-        event.preventDefault()
-        handleSave()
-      } else if (matchesShortcut(event, "closeTab")) {
-        if (!activeId) return
-        event.preventDefault()
-        closeTab(activeId)
-      } else if (matchesShortcut(event, "reopenTab")) {
-        event.preventDefault()
-        if (!reopenClosed()) pushToast("No recently closed file to reopen.", { variant: "info" })
-      } else if (matchesShortcut(event, "toggleSidebar")) {
-        event.preventDefault()
-        setShowExplorer((current) => !current)
-      } else if (matchesShortcut(event, "focusExplorer")) {
-        event.preventDefault()
-        setShowExplorer(true)
-      } else if (matchesShortcut(event, "fontIncrease")) {
-        event.preventDefault()
-        setSettings((current) => ({ ...current, fontSize: Math.min(24, current.fontSize + 1) }))
-      } else if (matchesShortcut(event, "fontDecrease")) {
-        event.preventDefault()
-        setSettings((current) => ({ ...current, fontSize: Math.max(10, current.fontSize - 1) }))
-      } else if (matchesShortcut(event, "fontReset")) {
-        event.preventDefault()
-        setSettings((current) => ({ ...current, fontSize: DEFAULT_SETTINGS.fontSize }))
-      } else if (key === "c" && activeRow && !event.shiftKey) {
-        event.preventDefault()
-        copyToClipboard(activeRow.node)
-      } else if (key === "x" && activeRow && !event.shiftKey) {
-        event.preventDefault()
-        cutToClipboard(activeRow.node)
-      } else if (key === "v" && clipboard && !event.shiftKey) {
-        event.preventDefault()
-        const targetFolder =
-          activeRow?.node.type === "folder" ? activeRow.node._id : activeRow?.parentIds?.at(-1) ?? rootId
-        pasteIntoFolder(targetFolder)
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [
-    activeId,
-    activeRow,
-    clipboard,
-    closeAll,
-    closeTab,
-    copyToClipboard,
-    cutToClipboard,
-    handleFormat,
-    handleSave,
-    openTemplates,
-    pasteIntoFolder,
-    pushToast,
-    reopenClosed,
-    rootId,
-  ])
-
-  const projectName = currentProject?.name ?? ""
+  const copyToClipboard = useCallback(
+    (node) => {
+      if (!node) return
+      setClipboard({ mode: "copy", id: node._id, name: node.name })
+      pushToast(`“${node.name}” ready to paste.`, { variant: "info" })
+    },
+    [pushToast],
+  )
 
   const handleExport = useCallback(async () => {
     if (exporting) return
@@ -577,7 +457,6 @@ function ProjectView({ projectId }) {
       link.download = fileName
       document.body.appendChild(link)
       link.click()
-      link.remove()
       // Give the browser a moment to start the download before releasing it.
       setTimeout(() => URL.revokeObjectURL(url), 5000)
 
@@ -596,9 +475,33 @@ function ProjectView({ projectId }) {
     }
   }, [exporting, projectId, projectName, pushToast])
 
+  useEffect(() => {
+    saveSettings(settings)
+  }, [settings])
+
+  // -------------------------------------------------------------------------
+  // Window resize handling for narrow layout
+  // -------------------------------------------------------------------------
+
+  useEffect(() => {
+    const handleResize = () => {
+      setShowExplorer((v) =>
+        typeof window === "undefined" || window.innerWidth >= 640 ? v : false,
+      )
+      setShowAiChat(false)
+    }
+    window.addEventListener("resize", handleResize)
+    return () => window.removeEventListener("resize", handleResize)
+  }, [])
+
+  // -------------------------------------------------------------------------
+  // JSX
+  // -------------------------------------------------------------------------
+
   return (
     <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-surface transition-colors duration-200 dark:bg-ink-950">
       <div className="pointer-events-none absolute -top-40 left-1/3 h-96 w-96 rounded-full bg-brand-500/10 blur-[140px]" />
+
       <TopBar
         onExport={handleExport}
         exporting={exporting}
@@ -607,10 +510,10 @@ function ProjectView({ projectId }) {
       <div className="relative flex flex-1 overflow-hidden">
         <ActivityBar
           showExplorer={showExplorer}
-          showAiChat={showAiChat}
-          showTerminal={showTerminal}
           setShowExplorer={setShowExplorer}
+          showAiChat={showAiChat}
           setShowAiChat={setShowAiChat}
+          showTerminal={showTerminal}
           setShowTerminal={setShowTerminal}
         />
 
@@ -637,25 +540,6 @@ function ProjectView({ projectId }) {
               onDropFiles={importFromLocal}
               onNewFromTemplate={(node) => openTemplates(node?._id)}
               canPaste={Boolean(clipboard)}
-              onCopyPath={async (node, mode) => {
-                const row = rowById.get(node?._id)
-                if (!row) return
-
-                if (mode === "content") {
-                  try {
-                    const data = await getFile(node._id, { projectId })
-                    await copyText(data?.content ?? "", "File contents")
-                  } catch (error) {
-                    console.error(`[copy] ${error.message}`)
-                    pushToast("Could not read that file.", { variant: "error" })
-                  }
-                  return
-                }
-
-                const parts = row.relPath.split("/")
-                const value = mode === "full" ? row.relPath : parts.slice(1).join("/")
-                copyText(value, mode === "full" ? "Path" : "Relative path")
-              }}
               onClose={() => setShowExplorer(false)}
             />
           )}
@@ -684,28 +568,32 @@ function ProjectView({ projectId }) {
           )}
 
           {activeTab ? (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div
+              className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+                terminalMaximized ? "hidden" : ""
+              }`}
+            >
               <div
                 role="tablist"
                 aria-label="Editor mode"
                 className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-line bg-panel/40 px-2 dark:border-line-dark dark:bg-ink-900/40"
               >
-                  {["editor", "preview"].map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeMode === mode}
-                      onClick={() => setActiveMode(mode)}
-                      className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
-                        activeMode === mode
-                          ? "bg-hover text-graphite dark:bg-ink-800 dark:text-mist"
-                          : "text-subtle hover:bg-hover/70 hover:text-graphite dark:text-faint dark:hover:bg-ink-800/70 dark:hover:text-mist"
-                      }`}
-                    >
-                      {mode === "editor" ? "Editor" : "Preview"}
-                    </button>
-                  ))}
+                {["editor", "preview"].map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeMode === mode}
+                    onClick={() => setActiveMode(mode)}
+                    className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
+                      activeMode === mode
+                        ? "bg-hover text-graphite dark:bg-ink-800 dark:text-mist"
+                        : "text-subtle hover:bg-hover/70 hover:text-graphite dark:text-faint dark:hover:bg-ink-800/70 dark:hover:text-mist"
+                    }`}
+                  >
+                    {mode === "editor" ? "Editor" : "Preview"}
+                  </button>
+                ))}
               </div>
 
               <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
@@ -731,15 +619,18 @@ function ProjectView({ projectId }) {
                     language={languageOf(activeTab?.name ?? "")}
                     settings={settings}
                     onSettingsChange={setSettings}
-                    saveStatus={editor.activeBuffer?.status ?? "saved"}
                     onSave={handleSave}
                     onNewFromTemplate={() => openTemplates(activeRow?.parentIds?.at(-1) ?? rootId)}
                     onOpenPath={handleOpenPath}
                     projectEntries={projectEntries}
                     filePath={relativePath}
-                    eol={eol}
                     projectId={projectId}
-                    onEditorContextChange={handleEditorContextChange}
+                    onEditorContextChange={setEditorContext}
+                    saveError={editor.activeBuffer?.error ?? ""}
+                    onRetrySave={() => editor.saveNow(editor.activeId)}
+                    onReloadConflict={() => editor.reloadBuffer(editor.activeId)}
+                    onKeepLocalConflict={() => editor.keepLocalBuffer(editor.activeId)}
+                    onOverwriteConflict={() => editor.overwriteBuffer(editor.activeId)}
                     onChange={(value) => editor.updateValue(editor.activeId, value)}
                     readOnly={aiProposalApplying}
                   />
@@ -754,7 +645,7 @@ function ProjectView({ projectId }) {
                 )}
               </div>
             </div>
-          ) : (
+          ) : !terminalMaximized ? (
             <EditorWelcome
               recents={editor.recents}
               onQuickOpen={() => setQuickOpen(true)}
@@ -763,21 +654,26 @@ function ProjectView({ projectId }) {
               onOpenRecent={handleOpenRecent}
               onClearRecents={editor.clearRecents}
             />
-          )}
+          ) : null}
 
           {showTerminal && (
-            <ProjectTerminal
-              key={projectId}
-              tree={tree}
-              rows={rows}
-              buffers={editor.buffers}
-              projectId={projectId}
-              projectName={projectName}
-              onOpenPath={handleOpenPath}
-              onRefresh={loadTree}
-              onPreview={handleTerminalPreview}
-              onClose={() => setShowTerminal(false)}
-            />
+            <Suspense fallback={null}>
+              <ProjectTerminal
+                key={projectId}
+                projectId={projectId}
+                projectName={projectName}
+                height={terminalHeight}
+                onHeightChange={setTerminalHeightState}
+                maximized={terminalMaximized}
+                onToggleMaximized={() => setTerminalMaximized((value) => !value)}
+                onAuthenticationRequired={handleTerminalAuthenticationRequired}
+                onFilesChanged={handleTerminalFilesChanged}
+                onClose={() => {
+                  setShowTerminal(false)
+                  setTerminalMaximized(false)
+                }}
+              />
+            </Suspense>
           )}
         </main>
 
@@ -799,8 +695,7 @@ function ProjectView({ projectId }) {
         </AnimatePresence>
       </div>
 
-      <AnimatePresence>
-
+      <AnimatePresence initial={false}>
         {quickOpen && (
           <QuickOpen
             key="quick-open"
@@ -826,4 +721,4 @@ function ProjectView({ projectId }) {
   )
 }
 
-export default ProjectView
+export default memo(ProjectView)

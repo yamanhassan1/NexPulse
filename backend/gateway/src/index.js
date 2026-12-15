@@ -1,5 +1,6 @@
 import "dotenv/config";
 import crypto from "node:crypto";
+import http from "node:http";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -11,11 +12,14 @@ import { loginLimiter } from "./middleware/loginLimiter.js";
 import { exportLimiter, importLimiter, writeLimiter } from "./middleware/writeLimiter.js";
 import { csrfGuard } from "./middleware/csrfGuard.js";
 import { createErrorHandler } from "../../shared/src/http/errorHandler.js";
+import { internalHeaders } from "../../shared/src/http/internalAuth.js";
+import { isValidObjectId } from "../../shared/src/http/controllerHelpers.js";
 import {
   configureServerTimeouts,
   setupGracefulShutdown,
 } from "../../shared/src/http/gracefulShutdown.js";
-import { closeRedis, isRedisReady } from "../../shared/src/redis/redis.js";
+import redis, { closeRedis, isRedisReady } from "../../shared/src/redis/redis.js";
+import { createObservabilityMiddleware } from "../../shared/src/http/observability.js";
 
 const port = process.env.PORT || 8000;
 const allowedOrigins = (() => {
@@ -23,6 +27,9 @@ const allowedOrigins = (() => {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+  if (process.env.NODE_ENV !== "production") {
+    configured.push("http://localhost:5173", "http://localhost:5174");
+  }
 
   // "localhost" and "127.0.0.1" are the same machine; accepting both avoids a
   // confusing 403 when a developer opens the other spelling.
@@ -40,11 +47,13 @@ const authService = process.env.AUTH_SERVICE || "http://localhost:8001";
 const projectService = process.env.PROJECT_SERVICE || "http://localhost:8002";
 const fileService = process.env.FILE_SERVICE || "http://localhost:8003";
 const aiService = process.env.AI_SERVICE || "http://localhost:8004";
+const terminalService = process.env.TERMINAL_SERVICE || "http://127.0.0.1:8005";
 
 const app = express();
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use(createObservabilityMiddleware({ service: "gateway" }));
 
 app.use((req, res, next) => {
   const incomingId = req.get("x-request-id");
@@ -107,6 +116,42 @@ app.use(
   proxyWithHeader(aiService, { timeoutMs: 180000, stream: true }),
 );
 
+// Proxy Socket.IO HTTP polling requests to the terminal service.
+app.use(
+  "/socket.io",
+  protect,
+  (req, res) => {
+    const target = new URL(terminalService);
+    const proxyReq = http.request(
+      {
+        hostname: target.hostname,
+        port: Number(target.port) || 80,
+        path: req.originalUrl,
+        method: req.method,
+        headers: {
+          ...req.headers,
+          host: target.host,
+          "x-request-id": req.requestId,
+          "x-user-id": String(req.user._id),
+          ...internalHeaders(),
+        },
+      },
+      (proxyRes) => {
+        res.status(proxyRes.statusCode || 502);
+        for (const [key, val] of Object.entries(proxyRes.headers)) {
+          if (val !== undefined) res.setHeader(key, val);
+        }
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on("error", (err) => {
+      console.error(`[terminal-proxy] ${err.message}`);
+      if (!res.headersSent) res.status(502).json({ message: "Terminal service unavailable" });
+    });
+    req.pipe(proxyReq);
+  },
+);
+
 app.get("/api/me", protect, getCurrentUser);
 
 app.get(["/", "/health"], (req, res) => {
@@ -132,6 +177,165 @@ app.use(createErrorHandler("gateway"));
 
 const server = app.listen(port, () => {
   console.log(`gateway running at ${port}`);
+});
+
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Authenticate and proxy WebSocket upgrades for /socket.io to the terminal service.
+server.on("upgrade", async (req, socket, head) => {
+  if (!req.url?.startsWith("/socket.io")) {
+    socket.destroy();
+    return;
+  }
+
+  const incomingRequestId = req.headers["x-request-id"];
+  const requestId =
+    typeof incomingRequestId === "string" &&
+    /^[A-Za-z0-9_-]{8,64}$/.test(incomingRequestId)
+      ? incomingRequestId
+      : crypto.randomUUID();
+  const rejectUpgrade = (status, reason) => {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn(
+        `[socket.io-auth] requestId=${requestId} transport=websocket status=${status} reason=${reason}`,
+      );
+    }
+    if (!socket.destroyed) {
+      const statusText =
+        status === 401
+          ? "Unauthorized"
+          : status === 403
+            ? "Forbidden"
+            : "Service Unavailable";
+      socket.end(
+        `HTTP/1.1 ${status} ${statusText}\r\nX-Request-Id: ${requestId}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+      );
+    }
+  };
+
+  try {
+    const origin = (req.headers.origin || "").replace(/\/$/, "");
+    if (origin && !allowedOrigins.includes(origin)) {
+      rejectUpgrade(403, "origin_not_allowed");
+      return;
+    }
+
+    let sessionId = null;
+    for (const part of String(req.headers.cookie || "").split(";")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      if (part.slice(0, idx).trim() === "session") {
+        sessionId = decodeURIComponent(part.slice(idx + 1).trim());
+        break;
+      }
+    }
+
+    if (!sessionId) {
+      rejectUpgrade(401, "missing_session_cookie");
+      return;
+    }
+    if (!SESSION_ID_RE.test(sessionId)) {
+      rejectUpgrade(401, "invalid_session_cookie");
+      return;
+    }
+    if (!isRedisReady()) {
+      rejectUpgrade(503, "session_store_unavailable");
+      return;
+    }
+
+    let raw;
+    try {
+      raw = await redis.get(`session-${sessionId}`);
+    } catch {
+      rejectUpgrade(503, "session_store_unavailable");
+      return;
+    }
+    if (!raw) {
+      rejectUpgrade(401, "session_not_found");
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      rejectUpgrade(401, "invalid_session_record");
+      return;
+    }
+    if (!parsed || !isValidObjectId(parsed._id)) {
+      rejectUpgrade(401, "invalid_session_record");
+      return;
+    }
+
+    if (socket.destroyed) return;
+    const target = new URL(terminalService);
+    const proxyReq = http.request({
+      hostname: target.hostname,
+      port: Number(target.port) || 80,
+      path: req.url,
+      method: "GET",
+      headers: {
+        ...req.headers,
+        host: target.host,
+        "x-request-id": requestId,
+        "x-user-id": String(parsed._id),
+        ...internalHeaders(),
+      },
+    });
+
+    proxyReq.on("upgrade", (proxyRes, proxySocket, proxyHead) => {
+      const statusLine = `HTTP/1.1 ${proxyRes.statusCode || 101} ${proxyRes.statusMessage || "Switching Protocols"}\r\n`;
+      const rawHeaders = Object.entries(proxyRes.headers)
+        .flatMap(([k, v]) => (Array.isArray(v) ? v.map((item) => `${k}: ${item}`) : [`${k}: ${v}`]))
+        .join("\r\n");
+      socket.write(`${statusLine}${rawHeaders}\r\n\r\n`);
+      if (proxyHead?.length) socket.write(proxyHead);
+      if (head?.length) proxySocket.write(head);
+      proxySocket.pipe(socket);
+      socket.pipe(proxySocket);
+      proxySocket.on("error", () => socket.destroy());
+      socket.on("error", () => proxySocket.destroy());
+    });
+
+    proxyReq.on("response", (proxyRes) => {
+      const statusLine = `HTTP/1.1 ${proxyRes.statusCode || 502} ${proxyRes.statusMessage || "Bad Gateway"}\r\n`;
+      const rawHeaders = Object.entries(proxyRes.headers)
+        .flatMap(([key, value]) =>
+          Array.isArray(value)
+            ? value.map((item) => `${key}: ${item}`)
+            : [`${key}: ${value}`],
+        )
+        .join("\r\n");
+      socket.write(`${statusLine}X-Request-Id: ${requestId}\r\n${rawHeaders}\r\n\r\n`);
+      proxyRes.pipe(socket);
+    });
+
+    proxyReq.on("error", () => {
+      if (process.env.NODE_ENV !== "production") {
+        console.warn(
+          `[terminal-socket-proxy] requestId=${requestId} reason=upstream_unavailable`,
+        );
+      }
+      if (!socket.destroyed) {
+        socket.end(
+          `HTTP/1.1 502 Bad Gateway\r\nX-Request-Id: ${requestId}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+        );
+      }
+    });
+
+    proxyReq.end();
+  } catch {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn(
+        `[terminal-socket-proxy] requestId=${requestId} reason=proxy_setup_failed`,
+      );
+    }
+    if (!socket.destroyed) {
+      socket.end(
+        `HTTP/1.1 502 Bad Gateway\r\nX-Request-Id: ${requestId}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+      );
+    }
+  }
 });
 
 configureServerTimeouts(server, { requestTimeoutMs: 180000 });

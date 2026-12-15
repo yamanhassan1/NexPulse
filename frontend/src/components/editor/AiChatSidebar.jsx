@@ -1,22 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { motion } from "motion/react"
 import {
-  ArrowUp,
+  ArrowDown,
   Bot,
-  Check,
-  Code2,
+  ChevronsLeft,
   FileCode2,
   FilePlus2,
   FolderPlus,
   Lightbulb,
   MessageCircle,
-  Pencil,
-  Plus,
-  Square,
-  Sparkles,
   TestTube2,
-  Trash2,
-  X,
   Workflow,
 } from "lucide-react"
 import {
@@ -31,7 +24,16 @@ import {
   rollbackProposal as rollbackAiProposal,
   listModels,
 } from "../../features/ai"
-import AiMarkdown from "./AiMarkdown"
+import useAiSidebarResize, { AI_SIDEBAR_COLLAPSED, AI_SIDEBAR_MAX, AI_SIDEBAR_MIN } from "../../hooks/useAiSidebarResize"
+import { getAiMode } from "./ai/modes"
+import { detectAiMode } from "../../utils/aiModeDetection"
+import AiComposer from "./ai/AiComposer"
+import AiContextPanel from "./ai/AiContextPanel"
+import AiConversation from "./ai/AiConversation"
+import AiFileChangeReview from "./ai/AiFileChangeReview"
+import AiHistoryPanel from "./ai/AiHistoryPanel"
+import AiResizeHandle from "./ai/AiResizeHandle"
+import AiSidebarHeader from "./ai/AiSidebarHeader"
 
 const askPrompts = [
   { icon: Lightbulb, label: "Explain this project", prompt: "Explain the structure of this project." },
@@ -62,7 +64,8 @@ function AiChatSidebar({
   onProposalActionStateChange,
   onClose,
 }) {
-  const [mode, setMode] = useState("ask")
+  // null = Auto (mode inferred from the prompt); an id pins the mode.
+  const [manualMode, setManualMode] = useState(null)
   const [prompt, setPrompt] = useState("")
   const [messages, setMessages] = useState([])
   const [conversations, setConversations] = useState([])
@@ -71,9 +74,7 @@ function AiChatSidebar({
   const [conversationPage, setConversationPage] = useState(1)
   const [hasMoreConversations, setHasMoreConversations] = useState(false)
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false)
-  const [renamingConversation, setRenamingConversation] = useState(false)
-  const [renameTitle, setRenameTitle] = useState("")
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [proposals, setProposals] = useState([])
   const [deleteConfirmations, setDeleteConfirmations] = useState({})
   const [proposalBusyId, setProposalBusyId] = useState(null)
@@ -84,9 +85,26 @@ function AiChatSidebar({
   const [selectedModel, setSelectedModel] = useState("")
   const [sending, setSending] = useState(false)
   const promptRef = useRef(null)
-  const formRef = useRef(null)
   const abortRef = useRef(null)
   const messagesEndRef = useRef(null)
+  const scrollRef = useRef(null)
+  const nearBottomRef = useRef(true)
+  const [atBottom, setAtBottom] = useState(true)
+
+  const {
+    width,
+    collapsed,
+    expand,
+    toggleCollapsed,
+    dragging,
+    startDrag,
+    onHandleKeyDown,
+    cycleWidth,
+  } = useAiSidebarResize()
+
+  const detectedMode = detectAiMode(prompt)
+  const mode = manualMode ?? detectedMode
+  const modeMeta = getAiMode(mode)
   const suggestedPrompts =
     mode === "ask" ? askPrompts : mode === "build" ? buildPrompts : agentPrompts
   const composerPlaceholder =
@@ -95,6 +113,7 @@ function AiChatSidebar({
       : mode === "build"
         ? "Describe the changes you want to make..."
         : "Give the agent a task to investigate and complete..."
+  const modelName = models.find((entry) => entry.id === selectedModel)?.name || "Default model"
   const recordActivity = (message, type = "info") => {
     setActivityEvents((current) => [...current.slice(-9), { message, type }])
   }
@@ -103,7 +122,7 @@ function AiChatSidebar({
     async (id, signal) => {
       const conversation = await getConversation(id, projectId, { signal })
       setConversationId(conversation.id)
-      setMode(conversation.mode)
+      setManualMode(conversation.mode)
       setSelectedModel(conversation.model || "")
       setMessages(conversation.messages)
       setProposals(
@@ -113,8 +132,6 @@ function AiChatSidebar({
         })),
       )
       setDeleteConfirmations({})
-      setRenamingConversation(false)
-      setConfirmingDelete(false)
       setError("")
     },
     [projectId],
@@ -143,9 +160,25 @@ function AiChatSidebar({
     setMessages([])
     setProposals([])
     setDeleteConfirmations({})
-    setRenamingConversation(false)
-    setConfirmingDelete(false)
+    setManualMode(null)
     setError("")
+    setHistoryOpen(false)
+  }
+
+  const selectConversation = async (id) => {
+    if (!id || id === conversationId) {
+      setHistoryOpen(false)
+      return
+    }
+    setConversationLoading(true)
+    try {
+      await loadConversation(id)
+      setHistoryOpen(false)
+    } catch (requestError) {
+      setError(requestError.message || "Could not load this conversation.")
+    } finally {
+      setConversationLoading(false)
+    }
   }
 
   const loadMoreConversations = async () => {
@@ -170,67 +203,61 @@ function AiChatSidebar({
     }
   }
 
-  const saveConversationRename = async () => {
-    const title = renameTitle.trim()
-    if (!conversationId || !title || title.length > 100) {
-      setError("Conversation titles must be between 1 and 100 characters.")
-      return
-    }
+  const renameConversationById = async (id, title) => {
     try {
-      const result = await renameConversation(conversationId, projectId, title)
+      const result = await renameConversation(id, projectId, title)
       setConversations((current) =>
         current.map((item) => (item.id === result.id ? { ...item, title: result.title } : item)),
       )
-      setRenamingConversation(false)
       setError("")
+      return true
     } catch (requestError) {
       setError(requestError.message || "Could not rename this conversation.")
+      return false
     }
   }
 
-  const removeConversation = async () => {
-    if (!conversationId) return
-    if (!confirmingDelete) {
-      setConfirmingDelete(true)
-      return
-    }
+  const removeConversationById = async (id) => {
     try {
-      await deleteConversation(conversationId, projectId)
-      const remaining = conversations.filter((item) => item.id !== conversationId)
+      await deleteConversation(id, projectId)
+      const remaining = conversations.filter((item) => item.id !== id)
       setConversations(remaining)
-      setConfirmingDelete(false)
-      if (remaining.length) {
-        setConversationLoading(true)
-        try {
-          await loadConversation(remaining[0].id)
-        } finally {
-          setConversationLoading(false)
-        }
-      } else if (hasMoreConversations) {
-        setConversationLoading(true)
-        try {
-          const result = await listConversations(projectId, { page: 1 })
-          setConversations(result.conversations)
-          setConversationPage(result.page)
-          setHasMoreConversations(result.hasMore)
-          if (result.conversations.length) {
-            await loadConversation(result.conversations[0].id)
-          } else {
-            setConversationId("")
-            setMessages([])
-            setProposals([])
+      if (id === conversationId) {
+        if (remaining.length) {
+          setConversationLoading(true)
+          try {
+            await loadConversation(remaining[0].id)
+          } finally {
+            setConversationLoading(false)
           }
-        } finally {
-          setConversationLoading(false)
+        } else if (hasMoreConversations) {
+          setConversationLoading(true)
+          try {
+            const result = await listConversations(projectId, { page: 1 })
+            setConversations(result.conversations)
+            setConversationPage(result.page)
+            setHasMoreConversations(result.hasMore)
+            if (result.conversations.length) {
+              await loadConversation(result.conversations[0].id)
+            } else {
+              setConversationId("")
+              setMessages([])
+              setProposals([])
+            }
+          } finally {
+            setConversationLoading(false)
+          }
+        } else {
+          setConversationId("")
+          setMessages([])
+          setProposals([])
         }
-      } else {
-        setConversationId("")
-        setMessages([])
-        setProposals([])
       }
       setError("")
+      return true
     } catch (requestError) {
       setError(requestError.message || "Could not delete this conversation.")
+      return false
     }
   }
 
@@ -300,7 +327,30 @@ function AiChatSidebar({
     }
   }
 
+  // Follow new output only while the user is already near the bottom, so
+  // scrolling up to read earlier messages is never yanked away mid-stream.
+  const handleScroll = () => {
+    const element = scrollRef.current
+    if (!element) return
+    const nearBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 120
+    nearBottomRef.current = nearBottom
+    setAtBottom(nearBottom)
+  }
+
+  const jumpToLatest = () => {
+    const element = scrollRef.current
+    nearBottomRef.current = true
+    setAtBottom(true)
+    if (element) {
+      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" })
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+    }
+  }
+
   useEffect(() => {
+    if (!nearBottomRef.current) return
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, activity, activityEvents])
 
@@ -311,7 +361,7 @@ function AiChatSidebar({
     let active = true
     const initialize = async () => {
       setConversationLoading(true)
-      setMode("ask")
+      setManualMode(null)
       setMessages([])
       setProposals([])
       setConversationId("")
@@ -344,8 +394,8 @@ function AiChatSidebar({
     const message = (overrideMessage ?? prompt).trim()
     if (!message || sending || conversationLoading || !projectId) return
     if (activeFilePath && !editorContext) {
-      setError("The active file is still loading or needs a refresh. Wait for it to finish loading, then retry.");
-      return;
+      setError("The active file is still loading or needs a refresh. Wait for it to finish loading, then retry.")
+      return
     }
 
     const turnId = globalThis.crypto.randomUUID()
@@ -392,7 +442,7 @@ function AiChatSidebar({
           if (data?.conversationId) {
             setConversationId(data.conversationId)
             setConversations((current) => {
-              const existing = current.find((item) => item.id === data.conversationId)
+              const existing = current.find((entry) => entry.id === data.conversationId)
               return [
                 {
                   id: data.conversationId,
@@ -400,7 +450,7 @@ function AiChatSidebar({
                   mode,
                   updatedAt: new Date().toISOString(),
                 },
-                ...current.filter((item) => item.id !== data.conversationId),
+                ...current.filter((entry) => entry.id !== data.conversationId),
               ].slice(0, 50)
             })
           }
@@ -463,7 +513,7 @@ function AiChatSidebar({
           recordActivity("AI task completed", "success")
           const completedConversationId = data?.conversationId || conversationId
           setConversations((current) => {
-            const existing = current.find((item) => item.id === completedConversationId)
+            const existing = current.find((entry) => entry.id === completedConversationId)
             const title = existing?.title === "New chat" ? message.slice(0, 100) : existing?.title || message.slice(0, 100)
             return [
               {
@@ -472,7 +522,7 @@ function AiChatSidebar({
                 mode,
                 updatedAt: new Date().toISOString(),
               },
-              ...current.filter((item) => item.id !== completedConversationId),
+              ...current.filter((entry) => entry.id !== completedConversationId),
             ].slice(0, 50)
           })
         } else if (item.event === "error") {
@@ -519,6 +569,10 @@ function AiChatSidebar({
     promptRef.current?.focus()
   }
 
+  const widthStyle = collapsed
+    ? AI_SIDEBAR_COLLAPSED
+    : `min(${width}px, ${dualPanel ? "calc(50vw - 1.75rem)" : "calc(100vw - 3.5rem)"})`
+
   return (
     <motion.aside
       initial={{ opacity: 0, x: 12 }}
@@ -526,463 +580,145 @@ function AiChatSidebar({
       exit={{ opacity: 0, x: 12 }}
       transition={{ duration: 0.16 }}
       aria-label="AI chat sidebar"
-      className={`absolute inset-y-0 right-0 z-50 flex h-full w-[min(320px,calc(100vw-3.5rem))] min-w-0 shrink-0 flex-col border-l border-line bg-panel text-graphite shadow-2xl shadow-black/20 dark:border-line-dark dark:bg-ink-900 dark:text-mist max-sm:w-[min(320px,calc(100vw-3.5rem))] sm:relative sm:inset-auto sm:z-auto sm:min-w-64 sm:shadow-none ${
-        dualPanel ? "max-sm:w-[calc(50vw_-_1.75rem)]" : ""
-      }`}
+      style={{ width: widthStyle }}
+      className="absolute inset-y-0 right-0 z-50 flex h-full min-w-0 shrink-0 flex-col border-l border-line bg-panel text-graphite shadow-2xl shadow-black/20 dark:border-line-dark dark:bg-ink-900 dark:text-mist sm:relative sm:inset-auto sm:z-auto sm:shadow-none"
     >
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-3 dark:border-line-dark">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-300">
-            <Bot size={16} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="truncate text-[12.5px] font-semibold">AI Chat</h2>
-            <p className="truncate text-[10px] text-subtle dark:text-faint">Ask, build, or plan with Agent</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <select
-            aria-label="AI model"
-            value={selectedModel}
-            onChange={(event) => setSelectedModel(event.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1.5 text-[10px] text-graphite outline-none focus:border-brand-500/50 disabled:opacity-50 dark:border-line-dark dark:bg-ink-900 dark:text-mist"
-          >
-            {models.length ? (
-              models.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.provider ? `${entry.provider} - ` : ""}{entry.name}
-                </option>
-              ))
-            ) : (
-              <option value="">Default model</option>
-            )}
-          </select>
-          <button
-            type="button"
-            onClick={startNewConversation}
-            disabled={sending || conversationLoading}
-            aria-label="Start a new conversation"
-            title="New conversation"
-            className="rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:opacity-40 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
-          >
-            <Plus size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close AI chat"
-            title="Close AI chat"
-            className="rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      </header>
+      {!collapsed && (
+        <AiResizeHandle
+          width={width}
+          min={AI_SIDEBAR_MIN}
+          max={AI_SIDEBAR_MAX}
+          dragging={dragging}
+          onPointerDown={startDrag}
+          onKeyDown={onHandleKeyDown}
+          onDoubleClick={cycleWidth}
+        />
+      )}
 
-      <div className="shrink-0 px-3 pt-3">
-        <div
-          role="tablist"
-          aria-label="AI assistant mode"
-          className="grid grid-cols-3 rounded-lg bg-hover/80 p-1 dark:bg-ink-950"
-        >
-          {[
-            { id: "ask", label: "Ask", icon: MessageCircle },
-            { id: "build", label: "Build", icon: Code2 },
-            { id: "agent", label: "Agent", icon: Workflow },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={mode === id}
-              onClick={() => setMode(id)}
-              disabled={sending || conversationLoading}
-              className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
-                mode === id
-                  ? "bg-panel text-graphite shadow-sm dark:bg-ink-800 dark:text-mist"
-                  : "text-subtle hover:text-graphite dark:text-faint dark:hover:text-mist"
-              }`}
-            >
-              <Icon size={13} />
-              {label}
-            </button>
-          ))}
+      {collapsed ? (
+        <div className="flex h-full flex-col items-center gap-2 py-3">
+          <button
+            type="button"
+            onClick={expand}
+            aria-label="Expand AI sidebar"
+            title="Expand AI sidebar"
+            className="rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+          >
+            <ChevronsLeft size={14} />
+          </button>
+          <span className="text-brand-600 dark:text-brand-300" title="NexPulse AI">
+            <Bot size={16} aria-hidden="true" />
+          </span>
         </div>
-        {renamingConversation ? (
-          <div className="mt-2 flex gap-1">
-            <input
-              aria-label="Conversation title"
-              maxLength={100}
-              value={renameTitle}
-              onChange={(event) => setRenameTitle(event.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1.5 text-[10px] outline-none focus:border-brand-500/50 dark:border-line-dark dark:bg-ink-900"
+      ) : (
+        <>
+          <AiSidebarHeader
+            projectName={projectName}
+            onNewConversation={startNewConversation}
+            onToggleHistory={() => setHistoryOpen((value) => !value)}
+            historyOpen={historyOpen}
+            onCycleWidth={cycleWidth}
+            onCollapse={toggleCollapsed}
+            onClose={onClose}
+            newDisabled={sending || conversationLoading}
+          />
+
+          {historyOpen ? (
+            <AiHistoryPanel
+              conversations={conversations}
+              activeId={conversationId}
+              loading={conversationLoading}
+              hasMore={hasMoreConversations}
+              loadingMore={loadingMoreConversations}
+              disabled={sending}
+              onSelect={selectConversation}
+              onNew={startNewConversation}
+              onLoadMore={loadMoreConversations}
+              onRename={renameConversationById}
+              onDelete={removeConversationById}
             />
-            <button
-              type="button"
-              onClick={saveConversationRename}
-              title="Save conversation title"
-              aria-label="Save conversation title"
-              className="rounded-md border border-line px-1.5 text-muted hover:bg-hover dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-            >
-              <Check size={12} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setRenamingConversation(false)}
-              title="Cancel rename"
-              aria-label="Cancel rename"
-              className="rounded-md border border-line px-1.5 text-muted hover:bg-hover dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        ) : (
-          <div className="mt-2 flex gap-1">
-            <select
-              aria-label="AI conversation"
-              value={conversationId}
-              disabled={conversationLoading || sending}
-              onChange={async (event) => {
-                try {
-                  await loadConversation(event.target.value)
-                } catch (requestError) {
-                  setError(requestError.message || "Could not load this conversation.")
-                }
-              }}
-              className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1.5 text-[10px] text-graphite outline-none focus:border-brand-500/50 disabled:opacity-50 dark:border-line-dark dark:bg-ink-900 dark:text-mist"
-            >
-              <option value="" disabled>
-                {conversationLoading ? "Loading conversations..." : "New conversation"}
-              </option>
-              {conversations.map((conversation) => (
-                <option key={conversation.id} value={conversation.id}>
-                  {conversation.title}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={!conversationId || conversationLoading || sending}
-              onClick={() => {
-                const current = conversations.find((item) => item.id === conversationId)
-                setRenameTitle(current?.title || "")
-                setRenamingConversation(true)
-              }}
-              title="Rename conversation"
-              aria-label="Rename conversation"
-              className="rounded-md border border-line px-1.5 text-muted hover:bg-hover disabled:opacity-40 dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-            >
-              <Pencil size={12} />
-            </button>
-            <button
-              type="button"
-              disabled={!conversationId || conversationLoading || sending}
-              onClick={removeConversation}
-              title={confirmingDelete ? "Confirm delete conversation" : "Delete conversation"}
-              aria-label={confirmingDelete ? "Confirm delete conversation" : "Delete conversation"}
-              className="rounded-md border border-line px-1.5 text-muted hover:bg-hover disabled:opacity-40 dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-            >
-              {confirmingDelete ? <Check size={12} /> : <Trash2 size={12} />}
-            </button>
-          </div>
-        )}
-        {confirmingDelete && conversationId && (
-          <p role="alert" className="mt-1 flex items-center justify-between gap-2 text-[9px] text-red-600 dark:text-red-300">
-            <span>Delete this conversation and pending proposals? Roll back applied changes first.</span>
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(false)}
-              className="shrink-0 underline"
-            >
-              Cancel
-            </button>
-          </p>
-        )}
-        {hasMoreConversations && !renamingConversation && (
-          <button
-            type="button"
-            onClick={loadMoreConversations}
-            disabled={loadingMoreConversations || conversationLoading || sending}
-            className="mt-1 text-left text-[9px] text-brand-700 hover:underline disabled:opacity-50 dark:text-brand-300"
-          >
-            {loadingMoreConversations ? "Loading older conversations..." : "Load older conversations"}
-          </button>
-        )}
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
-        {!messages.length && <div className="mb-5 flex flex-col items-center px-2 pt-5 text-center">
-          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-brand-500/15 bg-brand-500/10 text-brand-600 dark:text-brand-300">
-            <Sparkles size={20} />
-          </span>
-          <h3 className="text-[13px] font-semibold">
-            {mode === "ask"
-              ? "What are you working on?"
-              : mode === "build"
-                ? "Build with your project"
-                : "Plan and stage a task"}
-          </h3>
-          <p className="mt-1.5 max-w-56 text-[11px] leading-relaxed text-subtle dark:text-faint">
-            {mode === "ask"
-              ? "Ask about your code, explore ideas, or get help with your project."
-              : mode === "build"
-                ? "Generate files, add features, or scaffold a project from a prompt."
-                : "The agent can inspect multiple files and prepare one proposal. You approve every change."}
-          </p>
-        </div>}
-
-        {!messages.length && <>
-          <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-subtle dark:text-faint">
-            {mode === "ask" ? "Try asking" : mode === "build" ? "Build actions" : "Agent tasks"}
-          </p>
-          <div className="flex flex-col gap-1.5">
-            {suggestedPrompts.map(({ icon: Icon, label, prompt: value }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => selectPrompt(value)}
-                className="flex items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-2 text-left text-[11px] text-muted transition-colors hover:border-brand-500/30 hover:bg-hover hover:text-graphite focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 dark:border-line-dark dark:bg-ink-850 dark:text-mist-muted dark:hover:bg-ink-800 dark:hover:text-mist"
+          ) : (
+            <>
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <AiConversation
+                  mode={mode}
+                  messages={messages}
+                  sending={sending}
+                  suggestedPrompts={suggestedPrompts}
+                  onSelectPrompt={selectPrompt}
+                  onRegenerate={regenerateResponse}
+                  activity={activity}
+                  activityEvents={activityEvents}
+                  error={error}
+                  endRef={messagesEndRef}
+                  scrollRef={scrollRef}
+                onScroll={handleScroll}
               >
-                <Icon size={13} className="shrink-0 text-brand-600 dark:text-brand-300" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </>}
-
-        <div className="flex flex-col gap-3" aria-live="polite">
-          {messages.map((item, index) => (
-            <div
-              key={`${index}-${item.role}`}
-              className={`max-w-[95%] break-words rounded-xl px-3 py-2 text-[11.5px] leading-relaxed ${
-                item.role === "user"
-                  ? "self-end bg-brand-600 text-white"
-                  : "self-start border border-line bg-panel text-graphite dark:border-line-dark dark:bg-ink-850 dark:text-mist"
-              }`}
-            >
-              {item.role === "assistant" ? (
-                <AiMarkdown content={item.content || (sending && index === messages.length - 1 ? "Thinking..." : "")} />
-              ) : (
-                <p className="whitespace-pre-wrap">{item.content}</p>
-              )}
-              {typeof item.createdAt === "string" && (
-                <p
-                  className={`mt-1 text-[9px] ${item.role === "user" ? "text-white/70" : "text-subtle dark:text-faint"}`}
-                >
-                  {new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </p>
-              )}
-              {item.role === "assistant" && index === messages.length - 1 && item.content && !sending && (
-                <button
-                  type="button"
-                  onClick={regenerateResponse}
-                  className="mt-1 text-[9.5px] text-subtle transition-colors hover:text-graphite dark:text-faint dark:hover:text-mist"
-                  aria-label="Regenerate response"
-                >
-                  Regenerate
-                </button>
-              )}
-            </div>
-          ))}
-          {proposals.map((proposal) => (
-            <section
-              key={proposal.id}
-              aria-label="AI change proposal"
-              className="rounded-xl border border-brand-500/25 bg-brand-500/5 p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[11.5px] font-semibold">Proposed changes</h3>
-                <span className="shrink-0 rounded-full bg-hover px-2 py-0.5 text-[9px] text-subtle dark:bg-ink-800 dark:text-faint">
-                  {proposal.status === "pending"
-                    ? "Awaiting review"
-                    : proposal.status.replaceAll("_", " ")}
-                </span>
-              </div>
-              <p className="mt-1 text-[10.5px] leading-relaxed text-muted dark:text-mist-muted">
-                {proposal.summary}
-              </p>
-              <div className="mt-2 flex flex-col gap-1.5">
-                {proposal.changes?.map((change, changeIndex) => (
-                  <details key={`${proposal.id}-${changeIndex}`} className="rounded-lg bg-panel/80 p-2 dark:bg-ink-900/80">
-                    <summary className="cursor-pointer break-all text-[10px] font-medium">
-                      {change.operation.replaceAll("_", " ")} ·{" "}
-                      {change.previousPath && change.previousPath !== change.path
-                        ? `${change.previousPath} -> ${change.path}`
-                        : change.path}
-                    </summary>
-                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface p-2 font-mono text-[9px] leading-relaxed text-muted dark:bg-ink-950 dark:text-mist-muted">
-                      {change.diff}
-                    </pre>
-                  </details>
+                {proposals.map((proposal) => (
+                  <AiFileChangeReview
+                    key={proposal.id}
+                    proposal={proposal}
+                    sending={sending}
+                    busy={proposalBusyId !== null}
+                    conflict={
+                      proposal.status === "pending" && proposalBufferConflict(proposal)
+                    }
+                    deleteConfirmed={Boolean(deleteConfirmations[proposal.id])}
+                    onDeleteConfirmChange={(checked) =>
+                      setDeleteConfirmations((current) => ({
+                        ...current,
+                        [proposal.id]: checked,
+                      }))
+                    }
+                    onAction={runProposalAction}
+                  />
                 ))}
-              </div>
-              {proposal.status === "pending" && (
-                <>
-                  {proposalBufferConflict(proposal) && (
-                    <p className="mt-2 text-[9.5px] leading-relaxed text-amber-700 dark:text-amber-300">
-                      The editor buffer changed or a target file has unsaved edits. Save target files, then review the proposal again before applying.
-                    </p>
-                  )}
-                  {proposal.changes?.some((change) => change.operation === "delete_file") && (
-                    <label className="mt-2 flex cursor-pointer items-start gap-2 text-[9.5px] leading-relaxed text-red-600 dark:text-red-300">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(deleteConfirmations[proposal.id])}
-                        onChange={(event) =>
-                          setDeleteConfirmations((current) => ({
-                            ...current,
-                            [proposal.id]: event.target.checked,
-                          }))
-                        }
-                        className="mt-0.5 accent-red-500"
-                      />
-                      I confirm the listed file deletion{proposal.changes.filter((change) => change.operation === "delete_file").length === 1 ? "" : "s"}.
-                    </label>
-                  )}
-                  <div className="mt-3 flex justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={sending || proposalBusyId !== null}
-                      onClick={() => runProposalAction(proposal, "reject")}
-                      className="rounded-lg border border-line px-2.5 py-1.5 text-[10px] font-medium text-muted hover:bg-hover disabled:opacity-50 dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-                    >
-                      Reject
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        sending ||
-                        proposalBusyId !== null ||
-                        proposalBufferConflict(proposal) ||
-                        (proposal.changes?.some((change) => change.operation === "delete_file") &&
-                          !deleteConfirmations[proposal.id])
-                      }
-                      onClick={() => runProposalAction(proposal, "approve")}
-                      className="rounded-lg bg-brand-600 px-2.5 py-1.5 text-[10px] font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Approve & apply
-                    </button>
-                  </div>
-                </>
-              )}
-              {(proposal.status === "applied" || proposal.status === "rollback_failed") && (
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="text-[9.5px] text-green-700 dark:text-green-300">
-                    {proposal.status === "applied"
-                      ? "Applied. You can roll back while files remain unchanged."
-                      : "Rollback needs attention; retry if no project files changed."}
-                  </p>
+              </AiConversation>
+                {!atBottom && messages.length > 0 && (
                   <button
                     type="button"
-                    disabled={sending || proposalBusyId !== null}
-                    onClick={() => runProposalAction(proposal, "rollback")}
-                    className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[10px] font-medium text-muted hover:bg-hover disabled:opacity-50 dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
+                    onClick={jumpToLatest}
+                    title="Scroll to latest message"
+                    aria-label="Scroll to latest message"
+                    className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-panel px-2.5 py-1 text-[10px] font-medium text-graphite shadow-md shadow-black/10 transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 dark:border-line-dark dark:bg-ink-850 dark:text-mist dark:shadow-black/40 dark:hover:bg-ink-800"
                   >
-                    {proposal.status === "applied" ? "Roll back" : "Retry rollback"}
+                    <ArrowDown size={10} aria-hidden="true" />
+                    Latest
                   </button>
-                </div>
-              )}
-              {proposal.status !== "pending" && proposal.status !== "applied" && (
-                <p className="mt-2 text-[9.5px] text-subtle dark:text-faint">
-                  Proposal status: {proposal.status.replaceAll("_", " ")}.
-                </p>
-              )}
-              {proposal.status === "pending" && (
-                <p className="mt-2 text-[9px] text-subtle dark:text-faint">
-                  Nothing is written until you approve.
-                </p>
-              )}
-            </section>
-          ))}
-          {activity && <p className="text-[10px] text-subtle dark:text-faint">{activity}</p>}
-          {activityEvents.length > 0 && (
-            <ol aria-label="AI task progress" className="mt-1 flex flex-col gap-1">
-              {activityEvents.map((event, index) => (
-                <li
-                  key={`${index}-${event.message}`}
-                  className={`text-[9px] ${
-                    event.type === "error" || event.type === "cancelled"
-                      ? "text-amber-700 dark:text-amber-300"
-                      : "text-subtle dark:text-faint"
-                  }`}
-                >
-                  {event.message}
-                </li>
-              ))}
-            </ol>
-          )}
-          {error && <p role="alert" className="text-[10.5px] text-red-600 dark:text-red-300">{error}</p>}
-          <div ref={messagesEndRef} />
-        </div>
-      </div>
+                )}
+              </div>
 
-      <div className="shrink-0 border-t border-line p-3 dark:border-line-dark">
-        <div className="mb-2 flex min-w-0 items-center gap-1.5 text-[10px] text-subtle dark:text-faint">
-          <FileCode2 size={12} className="shrink-0" />
-          <span className="truncate" title={activeFilePath || projectName}>
-            {activeFilePath || projectName || "No project context"}
-          </span>
-        </div>
-        <form
-          onSubmit={sendMessage}
-          ref={formRef}
-          className="rounded-xl border border-line bg-surface p-2 focus-within:border-brand-500/50 dark:border-line-dark dark:bg-ink-950"
-        >
-          <textarea
-            ref={promptRef}
-            value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault()
-                formRef.current?.requestSubmit()
-              }
-              if (event.key === "Escape") {
-                abortRef.current?.abort()
-              }
-            }}
-            rows={3}
-            maxLength={4000}
-            aria-label="Message AI assistant"
-            placeholder={composerPlaceholder}
-            disabled={sending || conversationLoading}
-            className="max-h-32 min-h-16 w-full resize-y bg-transparent px-1 py-0.5 text-[11.5px] leading-relaxed text-graphite outline-none placeholder:text-faint dark:text-mist dark:placeholder:text-faint"
-          />
-          <div className="flex items-center justify-between px-0.5 pt-1">
-            <span className="text-[9.5px] text-faint">
-              {mode === "ask"
-                ? "Read-only · project files stay unchanged"
-                : "Review proposals before they change files"}
-            </span>
-            <button
-              type="button"
-              onClick={() => abortRef.current?.abort()}
-              disabled={!sending}
-              title="Stop generating"
-              aria-label="Stop generating"
-              className="mr-1 flex h-7 w-7 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:bg-hover disabled:hidden dark:border-line-dark dark:text-mist-muted dark:hover:bg-ink-800"
-            >
-              <Square size={12} fill="currentColor" />
-            </button>
-            <button
-              type="submit"
-              disabled={sending || conversationLoading || !prompt.trim() || !projectId}
-              title={!projectId ? "Project context is required" : "Send message"}
-              aria-label="Send message"
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-brand-600/35 disabled:text-white/70"
-            >
-              <ArrowUp size={15} />
-            </button>
-          </div>
-        </form>
-        <p className="mt-2 text-center text-[9px] text-faint">
-          {conversationLoading
-            ? "Loading conversations..."
-            : sending
-              ? "AI is working..."
-              : error || "Messages are sent securely through the gateway."}
-        </p>
-      </div>
+              <AiContextPanel
+                projectName={projectName}
+                activeFilePath={activeFilePath}
+                modelName={modelName}
+                modeMeta={modeMeta}
+                contextReady={!activeFilePath || Boolean(editorContext)}
+              />
+
+              <AiComposer
+                ref={promptRef}
+                value={prompt}
+                onChange={setPrompt}
+                onSubmit={sendMessage}
+                onStop={() => abortRef.current?.abort()}
+                sending={sending}
+                disabled={conversationLoading}
+                mode={mode}
+                manualMode={manualMode}
+                detectedMode={detectedMode}
+                onModeChange={setManualMode}
+                placeholder={composerPlaceholder}
+                models={models}
+                selectedModel={selectedModel}
+                onModelChange={setSelectedModel}
+                activeFilePath={activeFilePath}
+                projectName={projectName}
+              />
+            </>
+          )}
+        </>
+      )}
     </motion.aside>
   )
 }

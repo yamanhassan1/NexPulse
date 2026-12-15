@@ -259,6 +259,26 @@ export const deleteProject = async (req, res) => {
     }
 
     try {
+      const response = await fetch(
+        `${process.env.TERMINAL_SERVICE || "http://localhost:8005"}/internal/terminal/projects/${id}/sessions`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-user-id": userId,
+            ...internalHeaders(),
+            ...(req.requestId ? { "x-request-id": req.requestId } : {}),
+          },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`Terminal cleanup failed: ${response.status}`);
+      }
+    } catch (error) {
+      console.error(`[project delete] terminal cleanup failed: ${error.message}`);
+    }
+
+    try {
       await deleteProjectFiles({
         userId,
         projectId: id,

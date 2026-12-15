@@ -10,11 +10,11 @@ html[data-theme="one-dark"] {
   --color-line-strong: #3b4048;
   --color-line-dark: #3b4048;
   --color-graphite: #abb2bf;
-  --color-muted: #8b929e;
-  --color-subtle: #8b929e;
-  --color-faint: #8b929e;
+  --color-muted: #adb3be;
+  --color-subtle: #adb3be;
+  --color-faint: #adb3be;
   --color-mist: #abb2bf;
-  --color-mist-muted: #8b929e;
+  --color-mist-muted: #adb3be;
   --color-ink-950: #282c34;
   --color-ink-900: #21252b;
   --color-ink-850: #2c313a;
@@ -422,6 +422,100 @@ html[data-theme="material-palenight"] {
   --syntax-tag: #f07178;
   --syntax-attr: #ffcb6b;
   --syntax-punct: #a6accd;
+}
+
+/* Deep Ocean - dark */
+html[data-theme="deep-ocean"] {
+  --color-surface: #0d1117;
+  --color-panel: #1e2127;
+  --color-hover: color-mix(in oklab, #1e2127 90%, #c0caf5 12%);
+  --color-line: #262d3a;
+  --color-line-strong: #262d3a;
+  --color-line-dark: #262d3a;
+  --color-graphite: #c0caf5;
+  --color-muted: #565c64;
+  --color-subtle: #565c64;
+  --color-faint: #565c64;
+  --color-mist: #c0caf5;
+  --color-mist-muted: #565c64;
+  --color-ink-950: #0d1117;
+  --color-ink-900: #161b22;
+  --color-ink-850: #1e2127;
+  --color-ink-800: color-mix(in oklab, #1e2127 90%, #c0caf5 12%);
+  --color-ink-700: #262d3a;
+  --color-brand-700: color-mix(in oklab, #7dcfff 76%, black);
+  --color-brand-600: #7dcfff;
+  --color-brand-500: color-mix(in oklab, #7dcfff 88%, white);
+  --color-brand-400: color-mix(in oklab, #7dcfff 70%, white);
+  --color-brand-300: color-mix(in oklab, #7dcfff 52%, white);
+  --color-on-brand: #0b0d12;
+  --editor-bg: #0d1117;
+  --editor-fg: #c0caf5;
+  --editor-gutter: #161b22;
+  --editor-line-number: #3b4261;
+  --editor-line-number-active: #c0caf5;
+  --editor-active-line: #1e2127;
+  --editor-selection: #2a2d3e;
+  --editor-cursor: #7dcfff;
+  --syntax-keyword: #c792ea;
+  --syntax-string: #a5d6ce;
+  --syntax-number: #bbfaa0;
+  --syntax-fn: #7dcfff;
+  --syntax-constant: #bbfaa0;
+  --syntax-class: #82aaff;
+  --syntax-operator: #c792ea;
+  --syntax-comment: #545c64;
+  --syntax-property: #7dcfff;
+  --syntax-tag: #82aaff;
+  --syntax-attr: #7dcfff;
+  --syntax-punct: #c0caf5;
+}
+
+/* Cursor Dark - dark */
+html[data-theme="cursor-dark"] {
+  --color-surface: #181818;
+  --color-panel: #252526;
+  --color-hover: color-mix(in oklab, #252526 90%, #E6E6E6 12%);
+  --color-line: #353535;
+  --color-line-strong: #353535;
+  --color-line-dark: #353535;
+  --color-graphite: #E6E6E6;
+  --color-muted: #A0A0A0;
+  --color-subtle: #777777;
+  --color-faint: #777777;
+  --color-mist: #E6E6E6;
+  --color-mist-muted: #A0A0A0;
+  --color-ink-950: #181818;
+  --color-ink-900: #202020;
+  --color-ink-850: #252526;
+  --color-ink-800: color-mix(in oklab, #252526 90%, #E6E6E6 12%);
+  --color-ink-700: #353535;
+  --color-brand-700: color-mix(in oklab, #61afef 76%, black);
+  --color-brand-600: #61afef;
+  --color-brand-500: color-mix(in oklab, #61afef 88%, white);
+  --color-brand-400: color-mix(in oklab, #61afef 70%, white);
+  --color-brand-300: color-mix(in oklab, #61afef 52%, white);
+  --color-on-brand: #0b0d12;
+  --editor-bg: #181818;
+  --editor-fg: #E6E6E6;
+  --editor-gutter: #202020;
+  --editor-line-number: #777777;
+  --editor-line-number-active: #E6E6E6;
+  --editor-active-line: #2A2A2A;
+  --editor-selection: #37373D;
+  --editor-cursor: #61afef;
+  --syntax-keyword: #c792ea;
+  --syntax-string: #a5d6ce;
+  --syntax-number: #bbfaa0;
+  --syntax-fn: #61afef;
+  --syntax-constant: #bbfaa0;
+  --syntax-class: #82aaff;
+  --syntax-operator: #89ddff;
+  --syntax-comment: #545c64;
+  --syntax-property: #7dcfff;
+  --syntax-tag: #82aaff;
+  --syntax-attr: #7dcfff;
+  --syntax-punct: #A0A0A0;
 }
 
 /* GitHub Light - light */

@@ -8,7 +8,13 @@ export const configureServerTimeouts = (
   return server;
 };
 
-export const setupGracefulShutdown = ({ label, server, onShutdown }) => {
+export const setupGracefulShutdown = ({
+  label,
+  server,
+  onShutdown,
+  shutdownGraceMs = Number(process.env.NEXPULSE_SHUTDOWN_GRACE_MS || 10000),
+  processRef = process,
+}) => {
   let shuttingDown = false;
 
   server.on("error", (error) => {
@@ -19,7 +25,7 @@ export const setupGracefulShutdown = ({ label, server, onShutdown }) => {
     } else {
       console.error(`[${label}] HTTP server error: ${error.message}`);
     }
-    process.exit(1);
+    processRef.exit(1);
   });
 
   const shutdown = async (signal) => {
@@ -27,10 +33,13 @@ export const setupGracefulShutdown = ({ label, server, onShutdown }) => {
     shuttingDown = true;
     console.log(`[${label}] received ${signal}, shutting down gracefully...`);
 
+    const gracePeriod = Number.isFinite(shutdownGraceMs) && shutdownGraceMs > 0
+      ? shutdownGraceMs
+      : 8000;
     const forceTimer = setTimeout(() => {
       console.error(`[${label}] forced shutdown after timeout`);
-      process.exit(1);
-    }, 8000);
+      processRef.exit(1);
+    }, gracePeriod);
     forceTimer.unref?.();
 
     try {
@@ -41,13 +50,16 @@ export const setupGracefulShutdown = ({ label, server, onShutdown }) => {
         await onShutdown();
       }
       clearTimeout(forceTimer);
-      process.exit(0);
+      processRef.exit(0);
     } catch (error) {
       console.error(`[${label}] error during shutdown: ${error.message}`);
-      process.exit(1);
+      processRef.exit(1);
     }
   };
 
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  processRef.on("SIGTERM", () => shutdown("SIGTERM"));
+  processRef.on("SIGINT", () => shutdown("SIGINT"));
+  if (processRef.platform === "win32") {
+    processRef.on("SIGBREAK", () => shutdown("SIGBREAK"));
+  }
 };

@@ -1,13 +1,11 @@
 import { X } from "lucide-react"
 import { motion } from "motion/react"
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createProject } from "../../features/project";
 import { useDispatch } from "react-redux";
 import { addNewProject } from "../../redux/projectSlice";
 import { useToast } from "../../hooks/toastContext";
-
-const FOCUSABLE =
-    'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+import { useDialogFocus } from "../../hooks/useDialogFocus";
 
 function CreateProjectModel({ openModel, onClose }) {
     const [name, setName] = useState("")
@@ -17,55 +15,14 @@ function CreateProjectModel({ openModel, onClose }) {
     const dispatch = useDispatch()
     const { pushToast } = useToast()
     const dialogRef = useRef(null)
-    const previousFocusRef = useRef(null)
     const nameInputRef = useRef(null)
-    const onCloseRef = useRef(onClose)
-
-    useEffect(() => {
-        onCloseRef.current = onClose
-    }, [onClose])
-
-    useEffect(() => {
-        if (!openModel) return
-        const dialog = dialogRef.current
-        previousFocusRef.current = document.activeElement
-        const originalOverflow = document.body.style.overflow
-        document.body.style.overflow = "hidden"
-
-        nameInputRef.current?.focus()
-
-        const handleTab = (event) => {
-            if (event.key !== "Tab" || !dialog) return
-            const focusable = Array.from(dialog.querySelectorAll(FOCUSABLE))
-            if (!focusable.length) return
-            const first = focusable[0]
-            const last = focusable[focusable.length - 1]
-
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault()
-                last.focus()
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault()
-                first.focus()
-            }
-        }
-
-        document.addEventListener("keydown", handleTab)
-        return () => {
-            document.removeEventListener("keydown", handleTab)
-            document.body.style.overflow = originalOverflow
-            previousFocusRef.current?.focus?.()
-        }
-    }, [openModel])
-
-    useEffect(() => {
-        if (!openModel) return
-        const onKeyDown = (event) => {
-            if (event.key === "Escape" && !loading) onCloseRef.current()
-        }
-        document.addEventListener("keydown", onKeyDown)
-        return () => document.removeEventListener("keydown", onKeyDown)
-    }, [openModel, loading])
+    useDialogFocus({
+        open: openModel,
+        dialogRef,
+        initialFocusRef: nameInputRef,
+        onClose,
+        closeDisabled: loading,
+    })
 
     const handleCreateProject = async (event) => {
         event.preventDefault()
@@ -116,7 +73,7 @@ function CreateProjectModel({ openModel, onClose }) {
                     duration: 0.32,
                     ease: [0.22, 1, 0.36, 1]
                 }}
-                className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-line bg-panel/95 shadow-[0_40px_80px_-30px_rgba(0,0,0,0.3)] backdrop-blur-2xl dark:border-line-dark dark:bg-ink-850/95 dark:shadow-[0_40px_90px_-30px_rgba(0,0,0,0.8)]"
+                className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-[28px] border border-line bg-panel/95 shadow-[0_40px_80px_-30px_rgba(0,0,0,0.3)] backdrop-blur-2xl dark:border-line-dark dark:bg-ink-850/95 dark:shadow-[0_40px_90px_-30px_rgba(0,0,0,0.8)]"
             >
                 <div className="flex items-center justify-between border-b border-line px-7 py-6 dark:border-line-dark">
                     <div>

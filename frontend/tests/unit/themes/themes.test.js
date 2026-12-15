@@ -18,9 +18,9 @@ import {
 
 const HEX = /^#[0-9a-f]{3}$|^#[0-9a-f]{6}$/i
 
-test('the collection ships 12 themes: 9 dark and 3 light', () => {
-  assert.equal(BUILT_IN_THEMES.length, 12)
-  assert.equal(BUILT_IN_THEMES.filter((theme) => theme.type === 'dark').length, 9)
+test('the collection ships 14 themes: 11 dark and 3 light', () => {
+  assert.equal(BUILT_IN_THEMES.length, 14)
+  assert.equal(BUILT_IN_THEMES.filter((theme) => theme.type === 'dark').length, 11)
   assert.equal(BUILT_IN_THEMES.filter((theme) => theme.type === 'light').length, 3)
 })
 

@@ -1,11 +1,15 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { motion } from "motion/react"
 import { CornerDownLeft, Search } from "lucide-react"
 import { fuzzyMatch } from "../../utils/fileTree"
+import { useDialogFocus } from "../../hooks/useDialogFocus"
 
 function CommandPalette({ commands = [], onClose }) {
   const [query, setQuery] = useState("")
   const [index, setIndex] = useState(0)
+  const dialogRef = useRef(null)
+  const inputRef = useRef(null)
+  useDialogFocus({ open: true, dialogRef, initialFocusRef: inputRef, onClose })
 
   const results = useMemo(() => {
     if (!query.trim()) return commands.slice(0, 12)
@@ -28,6 +32,7 @@ function CommandPalette({ commands = [], onClose }) {
   return (
     <div className="fixed inset-0 z-[85] flex items-start justify-center px-4 pt-[14vh]">
       <motion.div
+        ref={dialogRef}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.1 }}
@@ -47,6 +52,7 @@ function CommandPalette({ commands = [], onClose }) {
         <div className="flex items-center gap-2 border-b border-line px-3 dark:border-line-dark">
           <Search size={14} className="shrink-0 text-subtle dark:text-faint" />
           <input
+            ref={inputRef}
             autoFocus
             value={query}
             onChange={(event) => {

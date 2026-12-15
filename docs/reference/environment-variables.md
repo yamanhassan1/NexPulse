@@ -102,6 +102,9 @@ File: `backend/services/file/.env`
 | `PORT` | No | `8003` | `8003` | File service listen port. |
 | `MONGODB_URI` | Yes | none | `mongodb://127.0.0.1:27017/nexpulse` | Stores project file trees and content. |
 | `STORAGE_QUOTA_BYTES` | No | unlimited | `104857600` | Optional per-user storage quota for imports. |
+| `MAX_FILE_BYTES` | No | `6291456` | `6291456` | Maximum decoded bytes accepted for one file write or update. |
+| `MAX_PROJECT_BYTES` | No | `33554432` | `33554432` | Maximum stored bytes allowed in one project. |
+| `MAX_PROJECT_FILES` | No | `2000` | `2000` | Maximum file-node count allowed in one project. |
 | `INTERNAL_SECRET` | In production | none | shared secret value | Must match the gateway's internal secret. |
 | `HOST` | No | `127.0.0.1` | `127.0.0.1` | Bind address; use a private container network when needed. |
 | `NODE_ENV` | No | undefined | `production` | Runtime environment. |
@@ -128,6 +131,28 @@ File: `backend/services/ai/.env`
 Set model pricing estimates to match the provider's current rates. The AI
 service fails closed for chat if Redis usage controls are unavailable.
 
+## Terminal service
+
+File: `backend/services/terminal/.env`
+
+| Variable | Required | Default in code | Example | Purpose |
+| --- | --- | --- | --- | --- |
+| `PORT` | No | `8005` | `8005` | Terminal Socket.IO listen port. |
+| `MONGODB_URI` | Yes | none | `mongodb://127.0.0.1:27017/nexpulse` | Reads project metadata used by workspace synchronization. |
+| `REDIS_URL` | Yes | `redis://127.0.0.1:6379` | `redis://redis:6379` | Session authentication, workspace locks, and capacity reservations. |
+| `FILE_SERVICE_URL` | No | `http://localhost:8003` | `http://file-service:8003` | Internal workspace manifest/sync API. |
+| `PROJECT_SERVICE_URL` | No | `http://localhost:8002` | `http://project-service:8002` | Project ownership checks before a shell starts. |
+| `INTERNAL_SECRET` | In production | none | shared secret value | Must match the gateway's internal secret. |
+| `NEXPULSE_TERMINAL_IMAGE` | No | `nexpulse-terminal:dev` | `nexpulse-terminal:1.0.0` | Docker image used for every shell container. |
+| `NEXPULSE_TERMINAL_NETWORK` | No | `bridge` (`none` in production) | `none` | Container egress policy. Only `bridge` and `none` are accepted. |
+| `NEXPULSE_TERMINAL_EGRESS_POLICY` | Production with bridge | none | `deployment-managed` | Acknowledges that egress filtering exists outside the application. |
+| `NEXPULSE_WORKSPACE_MAX_FILES` | No | `50000` | `50000` | Maximum entries scanned in one project workspace before sync warns. |
+| `NEXPULSE_WORKSPACE_ROOT` | No | `~/.nexpulse/workspaces` | `C:\NexPulse\workspaces` | Persistent host workspace root. |
+
+Session, resource, and timeout limits are listed in
+[TERMINAL_GOVERNANCE.md](../engineering/TERMINAL_GOVERNANCE.md). The full
+template is `backend/services/terminal/.env.example`.
+
 ## Frontend
 
 File: `frontend/.env.local` (or `.env`)
@@ -135,6 +160,7 @@ File: `frontend/.env.local` (or `.env`)
 | Variable | Required | Example | Purpose |
 | --- | --- | --- | --- |
 | `VITE_SERVER_URL` | Yes | `http://localhost:8000` | Base URL for every axios request. Must be the gateway. |
+| `VITE_TERMINAL_URL` | No | `VITE_SERVER_URL` | Socket.IO gateway URL for terminal connections; defaults to `VITE_SERVER_URL`. |
 | `VITE_FIREBASE_API_KEY` | Yes | `AIza...` | Firebase web API key used by `src/config/firebase.js`. |
 
 Important:

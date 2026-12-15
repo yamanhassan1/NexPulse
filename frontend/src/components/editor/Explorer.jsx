@@ -12,6 +12,7 @@ import {
 import Folder from "./Folder"
 import MaterialFolderIcon from "../shared/MaterialFolderIcon"
 import InlineNameInput from "../shared/InlineNameInput"
+import { useDialogFocus } from "../../hooks/useDialogFocus"
 import {
   createFile,
   createFolder,
@@ -194,24 +195,15 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const inputRef = useRef(null)
+  const dialogRef = useRef(null)
   const { pushToast } = useToast()
-
-  useEffect(() => {
-    if (isDelete) return
-    const timer = setTimeout(() => {
-      inputRef.current?.focus()
-      if (isRename) inputRef.current?.select()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [isDelete, isRename])
-
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      if (event.key === "Escape" && !loading) onClose()
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [loading, onClose])
+  useDialogFocus({
+    open: true,
+    dialogRef,
+    initialFocusRef: isDelete ? null : inputRef,
+    onClose,
+    closeDisabled: loading,
+  })
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -307,6 +299,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-70 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
@@ -325,7 +318,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
         initial={{ opacity: 0, y: 8, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.18, ease: EASE_OUT }}
-        className="relative w-full max-w-sm overflow-hidden rounded-xl border border-line bg-panel shadow-[0_40px_80px_-30px_rgba(0,0,0,0.3)] dark:border-line-dark dark:bg-ink-850 dark:shadow-[0_40px_90px_-30px_rgba(0,0,0,0.8)]"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-xl border border-line bg-panel shadow-[0_40px_80px_-30px_rgba(0,0,0,0.3)] dark:border-line-dark dark:bg-ink-850 dark:shadow-[0_40px_90px_-30px_rgba(0,0,0,0.8)]"
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3 dark:border-line-dark">
           <div>
@@ -344,7 +337,7 @@ function NodeDialog({ request, projectId, onClose, onChanged }) {
             onClick={onClose}
             disabled={loading}
             aria-label="Close"
-            className="rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:opacity-40 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+            className="min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:opacity-40 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
           >
             <X size={14} />
           </button>
@@ -708,7 +701,7 @@ function Explorer({
               onClick={() => onNewFromTemplate?.(rootFolder)}
               aria-label="New from template"
               title="New from template"
-              className="rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+              className="min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
             >
               <LayoutTemplate size={13} />
             </button>
@@ -717,7 +710,7 @@ function Explorer({
               onClick={() => handleRootCreate("file")}
               aria-label="New file"
               title="New file"
-              className="rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+              className="min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
             >
               <FilePlus2 size={13} />
             </button>
@@ -726,7 +719,7 @@ function Explorer({
               onClick={() => handleRootCreate("folder")}
               aria-label="New folder"
               title="New folder"
-              className="rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+              className="min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
             >
               <FolderPlus size={13} />
             </button>
@@ -740,7 +733,7 @@ function Explorer({
               animate={refreshing ? "spinning" : "rest"}
               whileHover={refreshing ? undefined : "hover"}
               whileTap={{ scale: 0.9 }}
-              className="rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:cursor-wait disabled:opacity-50 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+              className="min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite disabled:cursor-wait disabled:opacity-50 dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
             >
               <motion.span
                 className="flex"
@@ -763,7 +756,7 @@ function Explorer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close explorer"
-                className="ml-0.5 rounded-md p-1 text-subtle transition-colors hover:bg-hover hover:text-graphite sm:hidden dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
+                className="ml-0.5 min-h-6 min-w-6 rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-graphite sm:hidden dark:text-faint dark:hover:bg-ink-800 dark:hover:text-mist"
               >
                 <X size={13} />
               </button>

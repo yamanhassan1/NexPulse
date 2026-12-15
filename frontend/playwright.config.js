@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import process from "node:process";
+
+const frontendPort = process.env.E2E_FRONTEND_PORT || "5179";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -8,7 +11,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:5179",
+    baseURL: `http://localhost:${frontendPort}`,
     channel: "chrome",
     headless: true,
     viewport: { width: 1280, height: 800 },

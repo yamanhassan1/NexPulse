@@ -93,7 +93,7 @@ export const login = async (req, res) => {
     if (error.code === 11000) {
       return res.status(409).json({ message: "Login failed" });
     }
-    console.error(`[login] ${error.message}`);
+    console.error(`[login] ${error?.code || "unknown"} ${error?.message || error}`);
     return res.status(500).json({ message: "Login failed" });
   }
 };

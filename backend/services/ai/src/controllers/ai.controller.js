@@ -158,7 +158,18 @@ export const chat = async (req, res) => {
             content: authoritativeFile.content || "",
           });
         if (authoritativeRevision !== editorContext.sourceRevision) {
-          return res.status(409).json({ message: "The active file changed on the server. Refresh it before asking AI to modify it." });
+          return res.status(409).json({
+            message: "The active file changed on the server. Refresh it before asking AI to modify it.",
+            status: 409,
+            conflict: {
+              fileId: editorContext.fileId,
+              filePath: editorContext.filePath,
+              sourceRevision: editorContext.sourceRevision,
+              authoritativeRevision,
+              bufferStatus: editorContext.bufferStatus,
+              contentExcluded: editorContext.contentExcluded,
+            },
+          });
         }
       }
     }

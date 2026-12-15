@@ -1,0 +1,129 @@
+{
+  "startedAt": "2026-12-14T17:40:46.686Z",
+  "durationSeconds": 27,
+  "image": "nexpulse-terminal:dev",
+  "docker": "29.6.2",
+  "results": [
+    {
+      "name": "Docker image present",
+      "status": "pass",
+      "detail": "0s sha256:190cf02fbcf6e161dd84c415f4c59ef02a14dc1a9ad78a361acbb31193794c4f"
+    },
+    {
+      "name": "1. Interactive shell: pwd/whoami/files",
+      "status": "pass",
+      "detail": "0s /workspace $ pwd; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_c18552b7e1df=%s>>>\\n' \"$__nexpulse_status\"\n/workspace / /workspace $ whoami; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_27363a87ea01=%s>>>\\n' \"$__nexpulse_status\"\nnexpulse / /workspace $ cat seed.txt; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_16f5ba4f4053=%s>>>\\n' \"$__nexpulse_status\"\nseed from host"
+    },
+    {
+      "name": "1b. Shell state, pipes, redirection, wildcards, exit codes",
+      "status": "pass",
+      "detail": "0s /workspace/terminal-test $ printf '%s\\n' '#!/bin/bash' 'echo script-ok' > script.sh && chmod +x script.sh && ./script.sh; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_aefbd8a8cf5f=%s>>>\\n' \"$__nexpulse_status\"\nscript-ok / /workspace/terminal-test $ sleep 1 & echo bg-started; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_599cfb1a0d81=%s>>\n>>\\n' \"$__nexpulse_status\"\n[1] 38\nbg-started / exit=7"
+    },
+    {
+      "name": "1c. Shell selection starts the requested interpreter",
+      "status": "pass",
+      "detail": "4s /workspace $                                                                                                            \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\u001b>echo SHELL=$0; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_78659b5499a4=%s>>>\\n' \"$__nexpulse_status\"\nSHELL=/usr/bin/zsh / echo SHELL=$0; __nexpulse_status=$?; printf '\\n<<<NEXPULSE_DONE_b6894077ea20=%s>>>\\n' \"$__nexpulse_status\"\nSHELL=/bin/sh"
+    },
+    {
+      "name": "2. React application: create, install, build",
+      "status": "fail",
+      "detail": "9s Error: Container exited while waiting for /<<<NEXPULSE_DONE_67e4118b1e2e=(\\d+)>>>/. Output:\n/workspace/lang-tests $ rm -rf react-test && npm create vite@latest react-test -- --template react; __nexpulse_status=$?\n?; printf '\\n<<<NEXPULSE_DONE_67e4118b1e2e=%s>>>\\n' \"$__nexpulse_status\"\n⠙⠹⠸⠼⠴⠦⠧Need to install the following packages:\ncreate-vite@9.4.1\nOk to proceed? (y) y\n\n⠙⠹⠸⠼⠴⠦⠧⠇⠏⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏\n> npx\n> cva react-test --template react\n\n\ncreate-vite v9.4.1\n\n│\n◆  Which linter to use?\n│  ● Oxlint\n│  ○ ESLint\n│  ↑/↓ to navigate • Enter: confirm\n└\n\nWhat's next:\n    Debug this container error with Gordon → docker ai \"help me fix this container error\"\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at async DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:19)\n    at async file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:278:25\n    at async testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:20)\n    at async main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:276:5)"
+    },
+    {
+      "name": "3. Python: version, exec, venv, pip, pytest",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_e4f7043150f5=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:296:37\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:295:11)"
+    },
+    {
+      "name": "4. C and C++: compile and execute",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_cbe41b4cb59a=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:313:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:312:11)"
+    },
+    {
+      "name": "5. Java: javac/java, JShell, Maven, Gradle",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_678505fedfcd=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:326:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:325:11)"
+    },
+    {
+      "name": "6. Go: mod init, run, build, test",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_febf0b753710=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:337:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:336:11)"
+    },
+    {
+      "name": "7. Rust: cargo new, run, build, test",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_218f5fccbb34=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:351:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:350:11)"
+    },
+    {
+      "name": "8. .NET: SDK, console app creation and run",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_f0da423708f0=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:362:37\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:361:11)"
+    },
+    {
+      "name": "8b. PHP and Ruby toolchains",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_2ee11cab0342=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:371:33\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:370:11)"
+    },
+    {
+      "name": "9a. Development utilities",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_9e08060dbd6e=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:397:38\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:378:11)"
+    },
+    {
+      "name": "9b. Interactive process stdin",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for NAME? . Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:406:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:403:11)"
+    },
+    {
+      "name": "9c. Ctrl+C interrupts a foreground process",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /tick/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:415:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:412:11)"
+    },
+    {
+      "name": "9d. Background development server + HTTP request",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_86204cae23be=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:426:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:425:11)"
+    },
+    {
+      "name": "9e. Terminal resize reaches the PTY",
+      "status": "fail",
+      "detail": "0s Error: Cannot resize a pty that has already exited\n    at WindowsPtyAgent.resize (C:\\Users\\User\\Documents\\Web_development\\MERN-Stack\\NexPulse\\backend\\services\\terminal\\node_modules\\node-pty\\lib\\windowsPtyAgent.js:121:23)\n    at WindowsTerminal.<anonymous> (C:\\Users\\User\\Documents\\Web_development\\MERN-Stack\\NexPulse\\backend\\services\\terminal\\node_modules\\node-pty\\lib\\windowsTerminal.js:130:26)\n    at WindowsTerminal._deferNoArgs (C:\\Users\\User\\Documents\\Web_development\\MERN-Stack\\NexPulse\\backend\\services\\terminal\\node_modules\\node-pty\\lib\\windowsTerminal.js:161:24)\n    at WindowsTerminal.resize (C:\\Users\\User\\Documents\\Web_development\\MERN-Stack\\NexPulse\\backend\\services\\terminal\\node_modules\\node-pty\\lib\\windowsTerminal.js:129:14)\n    at DockerPty.resize (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:160:14)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:435:15\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:434:11)"
+    },
+    {
+      "name": "9f. Multiple sessions share one project workspace",
+      "status": "fail",
+      "detail": "1s Error: Container exited while waiting for /<<<NEXPULSE_DONE_c84803cd3d93=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:450:34\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:20)\n    at async main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:446:5)"
+    },
+    {
+      "name": "9g. Shell reconnection/resume model (new PTY keeps workspace)",
+      "status": "fail",
+      "detail": "0s Error: Container exited while waiting for /<<<NEXPULSE_DONE_594581f51274=(\\d+)>>>/. Output:\n\n    at DockerPty.waitFor (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:116:30)\n    at DockerPty.run (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:143:30)\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:459:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:458:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+    },
+    {
+      "name": "10. Workspace files appear on the host for the file service",
+      "status": "fail",
+      "detail": "0s TypeError: Cannot read properties of undefined (reading 'run')\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:486:39\n    at async testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:20)\n    at async main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:469:5)"
+    },
+    {
+      "name": "11. Container isolation and security",
+      "status": "fail",
+      "detail": "0s Error: Command failed: docker inspect nexpulse-terminal-it-restart-5fe3c051\nerror: no such object: nexpulse-terminal-it-restart-5fe3c051\n\n    at genericNodeError (node:internal/errors:985:15)\n    at wrappedFn (node:internal/errors:539:14)\n    at ChildProcess.exithandler (node:child_process:417:12)\n    at ChildProcess.emit (node:events:509:28)\n    at maybeClose (node:internal/child_process:1141:16)\n    at ChildProcess._handle.onexit (node:internal/child_process:306:5)"
+    },
+    {
+      "name": "11b. Build trees stay on the host workspace (excluded by sync rules)",
+      "status": "fail",
+      "detail": "0s TypeError: Cannot read properties of undefined (reading 'run')\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:526:35\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:525:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+    },
+    {
+      "name": "12. Session cleanup stops and removes the container",
+      "status": "fail",
+      "detail": "0s TypeError: Cannot read properties of undefined (reading 'close')\n    at file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:537:21\n    at testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:26)\n    at main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:536:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+    },
+    {
+      "name": "13. Workspace lifecycle survives container teardown",
+      "status": "fail",
+      "detail": "0s Error: ENOENT: no such file or directory, open 'C:\\Users\\User\\AppData\\Local\\Temp\\nexpulse-terminal-it-eAOSeb\\lang-tests\\react-test\\package.json'\n    at async open (node:internal/fs/promises:697:25)\n    at async Object.readFile (node:internal/fs/promises:1348:14)\n    at async file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:552:21\n    at async testCase (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:61:20)\n    at async main (file:///C:/Users/User/Documents/Web_development/MERN-Stack/NexPulse/backend/services/terminal/integration/docker-pty.mjs:549:5)"
+    }
+  ],
+  "failures": 20
+}

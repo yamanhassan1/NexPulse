@@ -13,12 +13,14 @@ import {
 } from "../../../shared/src/http/gracefulShutdown.js";
 import { closeRedis, isRedisReady } from "../../../shared/src/redis/redis.js";
 import router from "./routes/file.route.js";
+import { createObservabilityMiddleware } from "../../../shared/src/http/observability.js";
 
 const port = process.env.PORT || 8003;
 
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "25mb" }));
+app.use(createObservabilityMiddleware({ service: "file" }));
 
 app.use((req, _res, next) => {
   req.requestId = req.get("x-request-id") || "";

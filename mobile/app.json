@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "NexPulse",
+    "slug": "nexpulse-mobile",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "scheme": "nexpulse",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nexpulse.app",
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "android": {
+      "package": "com.nexpulse.app",
+      "softwareKeyboardLayoutMode": "resize",
+      "googleServicesFile": "./google-services.json"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser"
+    ]
+  }
+}
