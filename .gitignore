@@ -1,11 +1,57 @@
+# Dependencies and build output
 node_modules/
 dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# Environment files (.env.example is the only committed template)
 .env
 .env.*
 !.env.example
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editor / IDE / local tooling
+.idea/
+.vscode/
 postman/
 .postman/
-.vscode/
+.DS_Store
+Thumbs.db
+*.local
+*.swp
+*~
+
+# Test artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Expo / React Native / mobile
+.expo/
+.expo-shared/
+web-build/
+*.orig.*
+*.apk
+*.aab
+*.ipa
+
+# Firebase config and mobile credentials (keep local copies on disk only)
+google-services.json
+google-services*.json
+GoogleService-Info*.plist
+credentials.json
 
 # Key material must never be committed, whatever it is called.
 serviceAccountKey.json
@@ -13,14 +59,8 @@ serviceAccountKey*.json
 *.pem
 *.key
 *.p12
-
-# Mobile / Firebase / EAS credentials (keep local copies on disk only).
-mobile/google-services.json
-mobile/google-services*.json
-mobile/GoogleService-Info*.plist
-credentials.json
+*.p8
+*.cer
 *.jks
 *.keystore
 *.mobileprovision
-*.p8
-*.cer
