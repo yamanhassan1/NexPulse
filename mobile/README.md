@@ -52,9 +52,9 @@ cd mobile
 cp .env.example .env
 ```
 
-Set `EXPO_PUBLIC_FIREBASE_API_KEY` (and optionally `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_TERMINAL_URL`). For Google sign-in also set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (and the iOS/Android IDs for standalone builds) and register the Expo redirect URI with the OAuth client.
+Set `EXPO_PUBLIC_FIREBASE_API_KEY` (and optionally `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_TERMINAL_URL`). For Google sign-in also set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` plus the iOS/Android IDs for standalone builds. Native builds use Google's reversed-client-ID redirect (`com.googleusercontent.apps.<id>:/oauthredirect`), so no extra redirect URI needs to be registered; the Android reversed scheme must be listed in `app.json` → `android.scheme` (iOS registers it automatically from `GoogleService-Info.plist`).
 
-`mobile/google-services.json` (Firebase Android config, project `nexpulse-3a2c3`) is wired through `app.json` → `android.googleServicesFile`, and the Android package is **`com.nexpulse.app`** to match it. The file only ships a web OAuth client (`client_type: 3`); native Android Google sign-in additionally needs an Android OAuth client created in Firebase with your signing SHA-1:
+`mobile/google-services.json` (Firebase Android config, project `nexpulse-3a2c3`) is wired through `app.json` → `android.googleServicesFile`, and the Android package is **`com.nexpulse.app`** to match it. `mobile/google-services.json`, `mobile/GoogleService-Info.plist`, and signing material (`*.jks`, `*.keystore`, `credentials.json`) are **git-ignored** — download them from the Firebase console per machine, or provide them as EAS secrets/env vars (`GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`) in CI. The Android config only ships a web OAuth client (`client_type: 3`); native Android Google sign-in additionally needs an Android OAuth client created in Firebase with your signing SHA-1:
 
 ```bash
 # Debug keystore fingerprint (Windows)
@@ -63,7 +63,9 @@ keytool -list -v -keystore "%USERPROFILE%\.android\debug.keystore" -alias androi
 eas credentials   # Android → Keystore → SHA-1 fingerprint
 ```
 
-Add that SHA-1 to the Firebase Android app, re-download `google-services.json`, then set `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`. Google sign-in requires a development build (`npx expo run:android` or an EAS dev build); Expo Go cannot use custom OAuth client IDs.
+Both native client IDs are now set in `.env` (`EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`), alongside the web client ID. Because Android needs Google's reversed-client-ID redirect to return to the app, the Android reversed scheme is registered in `app.json` under `android.scheme`; if the Android client ID ever changes, update that entry too. `mobile/google-services.json` can optionally be re-downloaded after adding the SHA-1 so it includes the Android OAuth client, but the current REST-based auth does not depend on it.
+
+Google sign-in requires a development build (`npx expo run:android` / `npx expo run:ios` or an EAS dev build); Expo Go cannot use custom OAuth client IDs. If Google rejects the Android custom-scheme redirect (`invalid_request`), migrate Android to the native Credential Manager library (`@react-native-google-signin/google-signin`) and keep the same `accounts:signInWithIdp` exchange.
 
 `mobile/GoogleService-Info.plist` (Firebase iOS config) is wired through `app.json` → `ios.googleServicesFile`, and the iOS bundle identifier is **`com.nexpulse.app`** to match its `BUNDLE_ID`. Expo's iOS config plugin adds the plist to the Xcode project and registers the `REVERSED_CLIENT_ID` URL scheme automatically. The iOS client ID is already set in `.env`; no SHA-1 or extra Firebase console step is needed for iOS. Test with `npx expo run:ios` or an EAS development build.
 

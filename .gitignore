@@ -13,3 +13,14 @@ serviceAccountKey*.json
 *.pem
 *.key
 *.p12
+
+# Mobile / Firebase / EAS credentials (keep local copies on disk only).
+mobile/google-services.json
+mobile/google-services*.json
+mobile/GoogleService-Info*.plist
+credentials.json
+*.jks
+*.keystore
+*.mobileprovision
+*.p8
+*.cer

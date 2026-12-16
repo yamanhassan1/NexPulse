@@ -47,7 +47,7 @@ Web reference: `frontend/src/pages/SignIn.jsx`, `frontend/src/config/firebase.js
 | Sign-up | Creates account, sets display name, sends verification, signs out | Same sequence over REST; no session until verified | ✅ |
 | Resend verification | Yes | Yes (re-authenticates then `accounts:sendOobCode`) | ✅ |
 | Password reset | Yes | Yes (`accounts:sendOobCode` + `PASSWORD_RESET`) | ✅ |
-| Google sign-in | `signInWithPopup(GoogleAuthProvider)` | `expo-auth-session` ID token → Firebase `accounts:signInWithIdp` → gateway session | 🟡 Android needs SHA-1 |
+| Google sign-in | `signInWithPopup(GoogleAuthProvider)` | `expo-auth-session` ID token → Firebase `accounts:signInWithIdp` → gateway session | 🟡 configured, device test pending |
 | Session restore | Firebase persistence + `/api/me` | SecureStore cookie + `GET /api/me`; 401 clears session | ✅ |
 | Logout | `POST /api/auth/logout` | Same, plus SecureStore purge | ✅ |
 | Protected screens | Router guard | `AppNavigator` shows only auth screens until `/api/me` resolves | ✅ |
@@ -57,18 +57,20 @@ Web reference: `frontend/src/pages/SignIn.jsx`, `frontend/src/config/firebase.js
 
 Google sign-in is platform-gated: the button only starts an OAuth request when a
 client ID exists for the running platform (Android/iOS need their own native client
-IDs; the web build uses the web client ID). `mobile/google-services.json` (project
-`nexpulse-3a2c3`) is wired via `android.googleServicesFile`, and
-`mobile/GoogleService-Info.plist` via `ios.googleServicesFile`; both the Android
-package and the iOS bundle identifier are `com.nexpulse.app` to match them. Expo's iOS
-plugin registers the plist's `REVERSED_CLIENT_ID` URL scheme automatically, and the
-request uses Google's reversed-client-ID redirect
+IDs; the web build uses the web client ID). Both native client IDs are configured in
+`mobile/.env`. `mobile/google-services.json` (project `nexpulse-3a2c3`) is wired via
+`android.googleServicesFile`, and `mobile/GoogleService-Info.plist` via
+`ios.googleServicesFile`; both the Android package and the iOS bundle identifier are
+`com.nexpulse.app` to match them. Expo's iOS plugin registers the plist's
+`REVERSED_CLIENT_ID` URL scheme automatically, while Android's reversed scheme is
+declared in `app.json` → `android.scheme` so the OAuth redirect can reopen the app.
+The request uses Google's reversed-client-ID redirect
 (`com.googleusercontent.apps.<id>:/oauthredirect`), not the default bundle-id scheme.
-The Android config currently contains only a web OAuth client (`client_type: 3`), so
-Android still needs a SHA-1 registered in Firebase and the resulting
-`EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`. Without a platform client ID the button is
-rendered disabled and pressing it explains exactly what is missing; no token is
-created client-side without the gateway exchange.
+The only unverified piece is the on-device OAuth round trip; if Google rejects the
+Android custom-scheme redirect (`invalid_request`), Android must move to the native
+Credential Manager library (`@react-native-google-signin/google-signin`) while keeping
+the same `accounts:signInWithIdp` exchange. No token is created client-side without
+the gateway exchange.
 
 ---
 
@@ -351,11 +353,11 @@ with the single pre-existing `deep-ocean` contrast failure matching the mobile n
 
 ## 16. Remaining work
 
-1. **Google OAuth device verification**: Android still needs the signing SHA-1 registered
-   on the Firebase app for `com.nexpulse.app`, a refreshed `google-services.json`, and
-   `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`; then verify Google sign-in on both platforms
-   in development builds (`npx expo run:android` / `run:ios`). Expo Go cannot use custom
-   OAuth client IDs.
+1. **Google OAuth device verification**: both native client IDs and both Firebase config
+   files are wired (`mobile/google-services.json` and `mobile/GoogleService-Info.plist`
+   are git-ignored, so provide them locally or via EAS env vars on each machine); verify
+   the Google sign-in round trip on both platforms in development builds
+   (`npx expo run:android` / `run:ios`). Expo Go cannot use custom OAuth client IDs.
 2. **Editor depth**: inline AI completions (`completions.js`), multi-cursor, minimap,
    semantic highlighting or a WebView-based CodeMirror surface if true parity is needed.
 3. **Binary import/export**: ZIP upload/download instead of text import and JSON export.

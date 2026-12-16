@@ -15,7 +15,10 @@
     "android": {
       "package": "com.nexpulse.app",
       "softwareKeyboardLayoutMode": "resize",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "scheme": [
+        "com.googleusercontent.apps.786531551124-kmk8uihcarab4og6hj1rt3oh5umcpkt9"
+      ]
     },
     "plugins": [
       "expo-secure-store",
