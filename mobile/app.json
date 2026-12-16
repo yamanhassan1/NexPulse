@@ -5,7 +5,6 @@
     "version": "1.0.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "scheme": "nexpulse",
     "ios": {
       "supportsTablet": true,
@@ -23,7 +22,8 @@
     "plugins": [
       "expo-secure-store",
       "expo-web-browser",
-      "expo-font"
+      "expo-font",
+      "expo-sharing"
     ]
   }
 }
