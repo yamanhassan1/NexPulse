@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
@@ -50,7 +51,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const appendOutput = useCallback((chunk: string) => {
     const clean = stripAnsi(chunk);

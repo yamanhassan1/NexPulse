@@ -1255,8 +1255,10 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             }}
             ListFooterComponent={
               proposals.length > 0 ? (
-                <View style={{ gap: SPACING.sm }}>{proposals.map(renderProposalCard)}</View>
-              ) : null
+                <View style={{ gap: SPACING.sm }}>
+                  {proposals.map(renderProposalCard)}
+                </View>
+              ) : undefined
             }
           />
         )}
