@@ -100,12 +100,11 @@ app.use(
   express.json({ limit: "64kb" }),
   proxyWithHeader(projectService),
 );
-app.use("/api/file/export", protect, exportLimiter);
-app.use("/api/file/import", protect, importLimiter);
+app.use("/api/file", protect, writeLimiter);
+app.use("/api/file/export", exportLimiter);
+app.use("/api/file/import", importLimiter);
 app.use(
   "/api/file",
-  protect,
-  writeLimiter,
   express.json({ limit: "25mb" }),
   proxyWithHeader(fileService, { timeoutMs: 60000 }),
 );

@@ -9,10 +9,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { ThemePickerModal } from "../components/ThemePickerModal";
+import { Icon } from "../components/icons";
 import { getApiBaseUrl, setRuntimeApiBaseUrl } from "../constants/config";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
@@ -110,8 +110,8 @@ export function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.container}>
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <View style={styles.profileRow}>
-            <View style={[styles.avatar, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[TYPOGRAPHY.title, { color: palette.accent }]}>
+            <View style={[styles.avatar, { backgroundColor: palette.accent }]}>
+              <Text style={[TYPOGRAPHY.title, { color: palette.onAccent }]}>
                 {(user?.name || user?.email || "N").charAt(0).toUpperCase()}
               </Text>
             </View>
@@ -152,7 +152,7 @@ export function ProfileScreen() {
                 {theme.description}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            <Icon name="chevronRight" size={ICON_SIZES.sm} color={palette.textSubtle} />
           </Pressable>
           <View style={styles.themeRow}>
             {(["dark", "light", "system"] as ThemeMode[]).map((opt) => {
@@ -169,8 +169,8 @@ export function ProfileScreen() {
                     },
                   ]}
                 >
-                  <Ionicons
-                    name={opt === "dark" ? "moon-outline" : opt === "light" ? "sunny-outline" : "phone-portrait-outline"}
+                  <Icon
+                    name={opt === "dark" ? "moon" : opt === "light" ? "sun" : "smartphone"}
                     size={ICON_SIZES.sm}
                     color={active ? palette.accent : palette.textMuted}
                   />
@@ -199,8 +199,8 @@ export function ProfileScreen() {
                 style={styles.stepBtn}
                 accessibilityLabel="Decrease editor font size"
               >
-                <Ionicons
-                  name="remove"
+                <Icon
+                  name="minus"
                   size={ICON_SIZES.sm}
                   color={fontSize <= MIN_EDITOR_FONT_SIZE ? palette.textSubtle : palette.text}
                 />
@@ -214,8 +214,8 @@ export function ProfileScreen() {
                 style={styles.stepBtn}
                 accessibilityLabel="Increase editor font size"
               >
-                <Ionicons
-                  name="add"
+                <Icon
+                  name="plus"
                   size={ICON_SIZES.sm}
                   color={fontSize >= MAX_EDITOR_FONT_SIZE ? palette.textSubtle : palette.text}
                 />

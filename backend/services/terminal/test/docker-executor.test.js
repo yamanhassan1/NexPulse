@@ -30,7 +30,7 @@ test("terminal containers mount only the validated project workspace with resour
   assert.ok(args.includes("NPM_CONFIG_CACHE=/workspace/.nexpulse/npm-cache"));
   assert.ok(args.includes("NPM_CONFIG_PREFIX=/workspace/.nexpulse/npm-global"));
   assert.ok(args.includes(
-    "PATH=/workspace/.nexpulse/npm-global/bin:/workspace/.nexpulse/gem/bin:/opt/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "PATH=/workspace/.nexpulse/npm-global/bin:/workspace/.nexpulse/python/bin:/workspace/.nexpulse/gem/bin:/workspace/.nexpulse/cargo/bin:/workspace/.nexpulse/go/bin:/workspace/.nexpulse/dotnet/tools:/workspace/.nexpulse/composer/vendor/bin:/opt/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
   ));
   assert.ok(args.includes("GOPATH=/workspace/.nexpulse/go"));
   assert.ok(args.includes("CARGO_HOME=/workspace/.nexpulse/cargo"));

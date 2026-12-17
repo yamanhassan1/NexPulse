@@ -1,5 +1,4 @@
 import React from "react";
-import { Ionicons } from "@expo/vector-icons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -17,9 +16,19 @@ import { ProjectWorkspaceScreen } from "../screens/ProjectWorkspaceScreen";
 import { SignInScreen } from "../screens/SignInScreen";
 import { SplashScreen } from "../screens/SplashScreen";
 import { TerminalScreen } from "../screens/TerminalScreen";
+import { Icon, type IconName } from "../components/icons";
+import { FONTS } from "../theme/tokens";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+
+const TAB_ICONS: Record<string, IconName> = {
+  HomeTab: "home",
+  ProjectsTab: "projects",
+  AITab: "ai",
+  ActivityTab: "activity",
+  ProfileTab: "profile",
+};
 
 function MainTabs() {
   const { palette } = useTheme();
@@ -30,20 +39,17 @@ function MainTabs() {
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: palette.accent,
         tabBarInactiveTintColor: palette.textSubtle,
+        tabBarLabelStyle: {
+          fontFamily: FONTS.sans.medium,
+          fontSize: 11,
+        },
         tabBarStyle: {
           backgroundColor: palette.bgElevated,
           borderTopColor: palette.border,
         },
-        tabBarIcon: ({ color, size, focused }) => {
-          const icons: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]> = {
-            HomeTab: ["home", "home-outline"],
-            ProjectsTab: ["folder", "folder-outline"],
-            AITab: ["sparkles", "sparkles-outline"],
-            ActivityTab: ["pulse", "pulse-outline"],
-            ProfileTab: ["person", "person-outline"],
-          };
-          const pair = icons[route.name] || ["ellipse", "ellipse-outline"];
-          return <Ionicons name={focused ? pair[0] : pair[1]} size={size} color={color} />;
+        tabBarIcon: ({ color, size }) => {
+          const name = TAB_ICONS[route.name] ?? "square";
+          return <Icon name={name} size={size} color={color} />;
         },
       })}
     >

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Icon, type IconName } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
@@ -12,11 +12,11 @@ import type { ActivityEvent } from "../types/api";
 
 type FilterKind = "all" | ActivityEvent["kind"];
 
-const KIND_ICON: Record<ActivityEvent["kind"], keyof typeof Ionicons.glyphMap> = {
-  project: "folder-outline",
-  file: "document-text-outline",
-  ai: "sparkles-outline",
-  terminal: "terminal-outline",
+const KIND_ICON: Record<ActivityEvent["kind"], IconName> = {
+  project: "folder",
+  file: "fileText",
+  ai: "ai",
+  terminal: "terminal",
 };
 
 export function ActivityScreen() {
@@ -63,7 +63,7 @@ export function ActivityScreen() {
               ]}
             >
               <Text style={[TYPOGRAPHY.caption, { color: active ? palette.accent : palette.textMuted }]}>
-                {kind === "all" ? "All" : kind.charAt(0).toUpperCase() + kind.slice(1)}
+                {kind === "all" ? "All" : kind === "ai" ? "AI" : kind.charAt(0).toUpperCase() + kind.slice(1)}
               </Text>
             </Pressable>
           );
@@ -83,7 +83,7 @@ export function ActivityScreen() {
         }
         ListEmptyComponent={
           <EmptyState
-            icon="pulse-outline"
+            icon="activity"
             title="No activity yet"
             description="Open a project, edit files, run terminal commands, or chat with AI to see live activity."
           />
@@ -98,7 +98,7 @@ export function ActivityScreen() {
             style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
           >
             <View style={[styles.iconWrap, { backgroundColor: palette.accentMuted }]}>
-              <Ionicons name={KIND_ICON[item.kind]} size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name={KIND_ICON[item.kind]} size={ICON_SIZES.md} color={palette.accent} />
             </View>
             <View style={styles.content}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>{item.title}</Text>

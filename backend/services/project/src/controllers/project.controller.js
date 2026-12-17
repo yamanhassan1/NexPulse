@@ -5,6 +5,7 @@ import {
   sanitizeNodeName,
   sendControllerError,
 } from "../../../../shared/src/http/controllerHelpers.js";
+import { internalHeaders } from "../../../../shared/src/http/internalAuth.js";
 import Project from "../models/project.model.js";
 import {
   createProjectRootFolder,

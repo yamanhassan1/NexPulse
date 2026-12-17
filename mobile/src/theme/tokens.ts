@@ -1,5 +1,21 @@
 export type ThemeMode = "dark" | "light" | "system";
 
+// Typography mirrors frontend/index.html: Inter for the interface and
+// JetBrains Mono for code, the editor and the terminal. The font files are
+// loaded once in App.tsx; these names are the loaded family identifiers.
+export const FONTS = {
+  sans: {
+    regular: "Inter_400Regular",
+    medium: "Inter_500Medium",
+    semibold: "Inter_600SemiBold",
+    bold: "Inter_700Bold",
+  },
+  mono: {
+    regular: "JetBrainsMono_400Regular",
+    medium: "JetBrainsMono_500Medium",
+  },
+} as const;
+
 export interface ThemePalette {
   mode: "dark" | "light";
   bg: string;
@@ -21,46 +37,49 @@ export interface ThemePalette {
   codeText: string;
 }
 
+// Projections of the web's default dark (One Dark Pro) and light (GitHub
+// Light) themes. The live palette always comes from ThemeContext; these are
+// fallbacks for consumers outside the provider.
 export const DARK_PALETTE: ThemePalette = {
   mode: "dark",
-  bg: "#0B0F17",
-  bgElevated: "#111723",
-  surface: "#151C2B",
-  surfaceSubtle: "#1C2436",
-  border: "#232C3F",
-  borderStrong: "#323E57",
-  text: "#F3F6FC",
-  textMuted: "#B0BACD",
-  textSubtle: "#7A869F",
-  accent: "#5B8CFF",
-  accentMuted: "rgba(91, 140, 255, 0.14)",
-  onAccent: "#FFFFFF",
+  bg: "#282c34",
+  bgElevated: "#2c313a",
+  surface: "#2c313a",
+  surfaceSubtle: "#21252b",
+  border: "#3b4048",
+  borderStrong: "#3b4048",
+  text: "#abb2bf",
+  textMuted: "#adb3be",
+  textSubtle: "#5c6370",
+  accent: "#61afef",
+  accentMuted: "rgba(97, 175, 239, 0.16)",
+  onAccent: "#0b0d12",
   success: "#22C55E",
   warning: "#F59E0B",
   danger: "#EF4444",
-  codeBg: "#0D121C",
-  codeText: "#E2E8F0",
+  codeBg: "#282c34",
+  codeText: "#abb2bf",
 };
 
 export const LIGHT_PALETTE: ThemePalette = {
   mode: "light",
-  bg: "#F8FAFC",
-  bgElevated: "#FFFFFF",
-  surface: "#FFFFFF",
-  surfaceSubtle: "#F1F5F9",
-  border: "#E2E8F0",
-  borderStrong: "#CBD5E1",
-  text: "#0F172A",
-  textMuted: "#475569",
-  textSubtle: "#64748B",
-  accent: "#2563EB",
-  accentMuted: "rgba(37, 99, 235, 0.10)",
-  onAccent: "#FFFFFF",
+  bg: "#ffffff",
+  bgElevated: "#f6f8fa",
+  surface: "#f6f8fa",
+  surfaceSubtle: "#f6f8fa",
+  border: "#d0d7de",
+  borderStrong: "#d0d7de",
+  text: "#24292f",
+  textMuted: "#57606a",
+  textSubtle: "#6e7781",
+  accent: "#0969da",
+  accentMuted: "rgba(9, 105, 218, 0.1)",
+  onAccent: "#ffffff",
   success: "#16A34A",
   warning: "#D97706",
   danger: "#DC2626",
-  codeBg: "#F1F5F9",
-  codeText: "#0F172A",
+  codeBg: "#ffffff",
+  codeText: "#24292f",
 };
 
 export const SPACING = {
@@ -75,21 +94,27 @@ export const SPACING = {
 
 export const RADIUS = {
   sm: 6,
-  md: 10,
-  lg: 14,
-  xl: 18,
+  md: 8,
+  lg: 12,
+  xl: 16,
   full: 9999,
 } as const;
 
+// Web hierarchy: 28px semibold page titles, 14px body, 13px field labels,
+// 12px meta, JetBrains Mono for code. Letter spacing is tightened on display
+// text exactly as the web's `tracking-tight` classes are.
 export const TYPOGRAPHY = {
-  titleLg: { fontSize: 24, fontWeight: "700" as const, letterSpacing: -0.4 },
-  title: { fontSize: 20, fontWeight: "600" as const, letterSpacing: -0.3 },
-  subtitle: { fontSize: 16, fontWeight: "600" as const },
-  body: { fontSize: 14, fontWeight: "400" as const, lineHeight: 20 },
-  bodyMedium: { fontSize: 14, fontWeight: "500" as const, lineHeight: 20 },
-  caption: { fontSize: 12, fontWeight: "500" as const },
-  micro: { fontSize: 11, fontWeight: "500" as const },
-  mono: { fontFamily: "monospace", fontSize: 13, lineHeight: 20 },
+  brand: { fontFamily: FONTS.sans.semibold, fontSize: 17, letterSpacing: -0.4 },
+  titleLg: { fontFamily: FONTS.sans.semibold, fontSize: 28, letterSpacing: -0.7 },
+  title: { fontFamily: FONTS.sans.semibold, fontSize: 20, letterSpacing: -0.3 },
+  subtitle: { fontFamily: FONTS.sans.semibold, fontSize: 16, letterSpacing: -0.2 },
+  body: { fontFamily: FONTS.sans.regular, fontSize: 14, lineHeight: 21 },
+  bodyMedium: { fontFamily: FONTS.sans.medium, fontSize: 14, lineHeight: 21 },
+  bodySemibold: { fontFamily: FONTS.sans.semibold, fontSize: 14, lineHeight: 21 },
+  caption: { fontFamily: FONTS.sans.medium, fontSize: 12, lineHeight: 16 },
+  micro: { fontFamily: FONTS.sans.medium, fontSize: 11, lineHeight: 15 },
+  mono: { fontFamily: FONTS.mono.regular, fontSize: 13, lineHeight: 20 },
+  monoMedium: { fontFamily: FONTS.mono.medium, fontSize: 13, lineHeight: 20 },
 } as const;
 
 export const ICON_SIZES = {

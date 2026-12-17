@@ -1,12 +1,12 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon, type IconName } from "./icons";
 import { PrimaryButton } from "./PrimaryButton";
 
 interface Props {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: IconName;
   title: string;
   description: string;
   actionLabel?: string;
@@ -23,7 +23,7 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
           { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
         ]}
       >
-        <Ionicons name={icon} size={ICON_SIZES.xl} color={palette.textSubtle} />
+        <Icon name={icon} size={ICON_SIZES.xl} color={palette.textSubtle} />
       </View>
       <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginTop: SPACING.md }]}>
         {title}

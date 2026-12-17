@@ -1,7 +1,12 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import axios from "axios";
 import { chat } from "../src/controllers/ai.controller.js";
+import redis from "../../../shared/src/redis/redis.js";
+
+after(() => {
+  redis.disconnect();
+});
 
 const createResponse = () => ({
   statusCode: 200,

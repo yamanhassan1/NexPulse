@@ -13,11 +13,11 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import * as Clipboard from "expo-clipboard";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import * as Clipboard from "expo-clipboard";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Icon } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { ApiError } from "../services/apiClient";
@@ -28,7 +28,7 @@ import {
   readEditorFontSize,
   writeJsonPreference,
 } from "../services/preferences";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { detectLanguage } from "../utils/codeUtils";
 import {
   analyzeDiagnostics,
@@ -495,7 +495,7 @@ export function CodeEditorScreen(props: Props) {
               style={[styles.iconBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Open files"
             >
-              <Ionicons name="albums-outline" size={ICON_SIZES.sm} color={palette.text} />
+              <Icon name="files" size={ICON_SIZES.sm} color={palette.text} />
             </Pressable>
             {diagnostics.length > 0 ? (
               <Pressable
@@ -503,7 +503,7 @@ export function CodeEditorScreen(props: Props) {
                 style={[styles.diagBadge, { backgroundColor: palette.surface, borderColor: palette.danger }]}
                 accessibilityLabel={`${diagnostics.length} diagnostics`}
               >
-                <Ionicons name="alert-circle" size={14} color={palette.danger} />
+                <Icon name="alert" size={14} color={palette.danger} />
                 <Text style={[TYPOGRAPHY.micro, { color: palette.danger }]}>{diagnostics.length}</Text>
               </Pressable>
             ) : null}
@@ -519,7 +519,7 @@ export function CodeEditorScreen(props: Props) {
                 style={[styles.iconBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
                 accessibilityLabel="Open live preview"
               >
-                <Ionicons name="play-outline" size={ICON_SIZES.sm} color={palette.success} />
+                <Icon name="play" size={ICON_SIZES.sm} color={palette.success} />
               </Pressable>
             ) : null}
             <Pressable
@@ -527,7 +527,7 @@ export function CodeEditorScreen(props: Props) {
               style={[styles.iconBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Ask AI about this file"
             >
-              <Ionicons name="sparkles-outline" size={ICON_SIZES.sm} color={palette.accent} />
+              <Icon name="ai" size={ICON_SIZES.sm} color={palette.accent} />
             </Pressable>
             <Pressable
               onPress={() => void handleSave()}
@@ -571,13 +571,13 @@ export function CodeEditorScreen(props: Props) {
               {matchPositions.length ? `${activeMatchIdx + 1}/${matchPositions.length}` : "0"}
             </Text>
             <Pressable onPress={() => jumpToMatch(activeMatchIdx - 1)} style={styles.findNavBtn}>
-              <Ionicons name="chevron-up" size={16} color={palette.text} />
+              <Icon name="chevronUp" size={16} color={palette.text} />
             </Pressable>
             <Pressable onPress={() => jumpToMatch(activeMatchIdx + 1)} style={styles.findNavBtn}>
-              <Ionicons name="chevron-down" size={16} color={palette.text} />
+              <Icon name="chevronDown" size={16} color={palette.text} />
             </Pressable>
             <Pressable onPress={() => setFindOpen(false)}>
-              <Ionicons name="close" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Icon name="close" size={ICON_SIZES.md} color={palette.textMuted} />
             </Pressable>
           </View>
           <View style={styles.findRow}>
@@ -725,14 +725,14 @@ export function CodeEditorScreen(props: Props) {
             disabled={!canUndo}
             style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border, opacity: canUndo ? 1 : 0.4 }]}
           >
-            <Ionicons name="arrow-undo" size={14} color={palette.text} />
+            <Icon name="undo" size={14} color={palette.text} />
           </Pressable>
           <Pressable
             onPress={handleRedo}
             disabled={!canRedo}
             style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border, opacity: canRedo ? 1 : 0.4 }]}
           >
-            <Ionicons name="arrow-redo" size={14} color={palette.text} />
+            <Icon name="redo" size={14} color={palette.text} />
           </Pressable>
           <Pressable
             onPress={() => void changeFontSize(-1)}
@@ -758,13 +758,13 @@ export function CodeEditorScreen(props: Props) {
             onPress={() => void handleCopySelection()}
             style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
           >
-            <Ionicons name="copy-outline" size={14} color={palette.text} />
+            <Icon name="copy" size={14} color={palette.text} />
           </Pressable>
           <Pressable
             onPress={() => void handlePaste()}
             style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
           >
-            <Ionicons name="clipboard-outline" size={14} color={palette.text} />
+            <Icon name="clipboard" size={14} color={palette.text} />
           </Pressable>
           {[
             { label: "Tab", value: "  " },
@@ -830,7 +830,7 @@ export function CodeEditorScreen(props: Props) {
               },
             ]}
           >
-            <Ionicons name="search" size={14} color={findOpen ? palette.accent : palette.text} />
+            <Icon name="search" size={14} color={findOpen ? palette.accent : palette.text} />
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -879,8 +879,8 @@ export function CodeEditorScreen(props: Props) {
                         },
                       ]}
                     >
-                      <Ionicons
-                        name="document-text-outline"
+                      <Icon
+                        name="fileText"
                         size={ICON_SIZES.sm}
                         color={active ? palette.accent : palette.textMuted}
                       />
@@ -947,7 +947,7 @@ export function CodeEditorScreen(props: Props) {
                   }}
                   style={[styles.diagRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
                 >
-                  <Ionicons name="alert-circle" size={16} color={palette.danger} />
+                  <Icon name="alert" size={16} color={palette.danger} />
                   <View style={styles.flex}>
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>{d.message}</Text>
                     <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
@@ -1009,6 +1009,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: SPACING.sm,
     fontSize: 13,
+    fontFamily: FONTS.sans.regular,
   },
   findNavBtn: {
     padding: 4,

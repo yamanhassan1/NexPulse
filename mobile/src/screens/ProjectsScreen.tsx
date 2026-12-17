@@ -11,14 +11,15 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { createProject, deleteProject, toggleProjectStar } from "../services/projectService";
 import { EmptyState } from "../components/EmptyState";
 import { PrimaryButton } from "../components/PrimaryButton";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon } from "../components/icons";
+import { NexPulseLogo } from "../components/NexPulseLogo";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { Project } from "../types/api";
 
 export function ProjectsScreen() {
@@ -140,13 +141,16 @@ export function ProjectsScreen() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: palette.bg }}>
       <View style={styles.topBar}>
-        <Text style={[TYPOGRAPHY.title, { color: palette.text }]}>Projects</Text>
+        <View style={styles.topBarTitle}>
+          <NexPulseLogo size={24} />
+          <Text style={[TYPOGRAPHY.title, { color: palette.text }]}>Projects</Text>
+        </View>
         <Pressable
           onPress={() => setCreateOpen(true)}
           accessibilityLabel="Create project"
           style={[styles.addBtn, { backgroundColor: palette.accent }]}
         >
-          <Ionicons name="add" size={ICON_SIZES.md} color={palette.onAccent} />
+          <Icon name="plus" size={ICON_SIZES.md} color={palette.onAccent} />
         </Pressable>
       </View>
 
@@ -157,7 +161,7 @@ export function ProjectsScreen() {
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
-          <Ionicons name="search-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+          <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -206,7 +210,7 @@ export function ProjectsScreen() {
 
       {projectsError ? (
         <EmptyState
-          icon="cloud-offline-outline"
+          icon="cloudOff"
           title="Could not load projects"
           description={projectsError}
           actionLabel="Retry"
@@ -226,7 +230,7 @@ export function ProjectsScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              icon="folder-outline"
+              icon="folderOpen"
               title="No matching projects"
               description={query ? "Try a different search term." : "Create your first NexPulse workspace."}
               actionLabel={query ? undefined : "New Project"}
@@ -254,14 +258,15 @@ export function ProjectsScreen() {
               </View>
               <View style={styles.cardActions}>
                 <Pressable onPress={() => void handleStar(item)} hitSlop={8}>
-                  <Ionicons
-                    name={item.isStarred ? "star" : "star-outline"}
+                  <Icon
+                    name="star"
                     size={ICON_SIZES.md}
                     color={item.isStarred ? palette.warning : palette.textSubtle}
+                    fill={item.isStarred ? palette.warning : "none"}
                   />
                 </Pressable>
                 <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={ICON_SIZES.md} color={palette.danger} />
+                  <Icon name="trash" size={ICON_SIZES.md} color={palette.danger} />
                 </Pressable>
               </View>
             </Pressable>
@@ -344,6 +349,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  topBarTitle: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
   controls: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, marginBottom: SPACING.sm },
   searchBox: {
     minHeight: 44,
@@ -390,6 +396,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     fontSize: 15,
+    fontFamily: FONTS.sans.regular,
   },
   modalBtns: { flexDirection: "row", gap: SPACING.sm, marginTop: SPACING.xs },
 });

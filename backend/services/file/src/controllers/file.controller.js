@@ -1721,7 +1721,7 @@ export const importFiles = async (req, res) => {
     }
 
     const parent = requestedParentId
-      ? await findFolder({ id: requestedParentId, userId })
+      ? await findFolder({ id: requestedParentId, userId, projectId })
       : await File.findOne({ projectId, owner: userId, parentId: null, isDeleted: false })
           .select("_id projectId type")
           .lean();

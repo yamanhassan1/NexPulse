@@ -10,12 +10,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
 import { GoogleAuthButton } from "../components/GoogleAuthButton";
 import { NexPulseLogo } from "../components/NexPulseLogo";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { Icon } from "../components/icons";
 import {
   resendVerificationEmail,
   sendPasswordReset,
@@ -24,13 +24,13 @@ import {
 } from "../services/authService";
 import { getApiBaseUrl, setRuntimeApiBaseUrl } from "../constants/config";
 import { setStoredGatewayUrl } from "../services/secureSession";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 
 type AuthMode = "signin" | "signup" | "reset" | "verify";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SignInScreen() {
-  const { palette } = useTheme();
+  const { palette, isDark, toggleTheme } = useTheme();
   const { setAuthenticatedUser } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>("signin");
@@ -139,7 +139,7 @@ export function SignInScreen() {
   const inputStyle = [
     styles.input,
     {
-      backgroundColor: palette.surface,
+      backgroundColor: palette.surfaceSubtle,
       borderColor: palette.border,
       color: palette.text,
     },
@@ -155,34 +155,70 @@ export function SignInScreen() {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.brandHeader}>
-            <NexPulseLogo size={54} />
-            <Text style={[TYPOGRAPHY.titleLg, { color: palette.text, marginTop: SPACING.md }]}>
-              {mode === "signup"
-                ? "Create NexPulse Account"
-                : mode === "reset"
-                  ? "Reset Password"
-                  : mode === "verify"
-                    ? "Verify Your Email"
-                    : "Sign in to NexPulse"}
-            </Text>
-            <Text
+          <View style={styles.topRow}>
+            <Pressable
+              onPress={() => void toggleTheme()}
+              accessibilityRole="button"
+              accessibilityLabel="Toggle theme"
+              hitSlop={8}
               style={[
-                TYPOGRAPHY.body,
-                { color: palette.textMuted, marginTop: SPACING.xs, textAlign: "center" },
+                styles.themeToggle,
+                { borderColor: palette.border, backgroundColor: palette.surface },
               ]}
             >
-              {mode === "signup"
-                ? "Access your cloud workspaces, AI assistant, and terminal."
-                : mode === "reset"
-                  ? "Enter your account email to receive a reset link."
-                  : mode === "verify"
-                    ? "Open the verification link we emailed you, then continue."
-                    : "Continue to your projects, editor, and AI workflows."}
-            </Text>
+              <Icon
+                name={isDark ? "sun" : "moon"}
+                size={ICON_SIZES.md}
+                color={palette.textMuted}
+              />
+            </Pressable>
           </View>
 
-          <View style={styles.form}>
+          <View style={styles.brandRow}>
+            <NexPulseLogo size={28} wordmark wordmarkColor={palette.text} />
+          </View>
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: palette.bgElevated, borderColor: palette.border },
+            ]}
+          >
+            <View style={styles.cardBody}>
+              <Text
+                style={[
+                  TYPOGRAPHY.titleLg,
+                  { color: palette.text, textAlign: "center" },
+                ]}
+              >
+                {mode === "signup"
+                  ? "Create NexPulse Account"
+                  : mode === "reset"
+                    ? "Reset Password"
+                    : mode === "verify"
+                      ? "Verify Your Email"
+                      : "Sign in to NexPulse"}
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.body,
+                  {
+                    color: palette.textMuted,
+                    marginTop: SPACING.sm,
+                    textAlign: "center",
+                  },
+                ]}
+              >
+                {mode === "signup"
+                  ? "Access your cloud workspaces, AI assistant, and terminal."
+                  : mode === "reset"
+                    ? "Enter your account email to receive a reset link."
+                    : mode === "verify"
+                      ? "Open the verification link we emailed you, then continue."
+                      : "Continue to your projects, editor, and AI workflows."}
+              </Text>
+
+              <View style={styles.form}>
             {mode === "signup" ? (
               <View style={styles.field}>
                 <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>Name</Text>
@@ -231,8 +267,8 @@ export function SignInScreen() {
                     accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                     style={styles.eyeBtn}
                   >
-                    <Ionicons
-                      name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    <Icon
+                      name={showPassword ? "eyeOff" : "eye"}
                       size={ICON_SIZES.md}
                       color={palette.textSubtle}
                     />
@@ -296,13 +332,15 @@ export function SignInScreen() {
                 </Pressable>
               )}
             </View>
+              </View>
+            </View>
           </View>
 
           <Pressable
             onPress={() => setShowServerConfig((v) => !v)}
             style={styles.serverToggle}
           >
-            <Ionicons name="server-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            <Icon name="server" size={ICON_SIZES.sm} color={palette.textSubtle} />
             <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
               Gateway: {getApiBaseUrl()}
             </Text>
@@ -346,12 +384,34 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: SPACING.xl,
   },
-  brandHeader: {
+  brandRow: {
     alignItems: "center",
     marginBottom: SPACING.xxl,
   },
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    marginBottom: SPACING.sm,
+  },
+  themeToggle: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    overflow: "hidden",
+  },
+  cardBody: {
+    padding: SPACING.xl,
+  },
   form: {
     gap: SPACING.md,
+    marginTop: SPACING.xl,
   },
   field: {
     gap: SPACING.xs,
@@ -362,6 +422,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
     fontSize: 15,
+    fontFamily: FONTS.sans.regular,
   },
   passwordWrap: {
     position: "relative",

@@ -14,11 +14,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Icon } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import {
@@ -41,7 +41,7 @@ import {
   writeJsonPreference,
   writeStringPreference,
 } from "../services/preferences";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { parseMessageSegments } from "../utils/codeUtils";
 import { buildEditorContext } from "../utils/editorContext";
 import { detectAiMode } from "../utils/aiModeDetection";
@@ -844,7 +844,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
       <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
         <ScreenHeader title="AI Assistant" onBack={handleGoBack} />
         <EmptyState
-          icon="sparkles-outline"
+          icon="ai"
           title="Select a project first"
           description="Open a project to chat with AI, generate code, and review file proposals."
         />
@@ -881,7 +881,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
       >
         <View style={styles.rowBetween}>
           <View style={styles.row}>
-            <Ionicons name="git-compare-outline" size={ICON_SIZES.sm} color={palette.accent} />
+            <Icon name="gitCompare" size={ICON_SIZES.sm} color={palette.accent} />
             <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>Proposed changes</Text>
           </View>
           <View style={[styles.statusBadge, { borderColor: tone }]}>
@@ -958,8 +958,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                     <Text style={{ color: palette.danger }}>-{stats.removed}</Text>
                   </Text>
                 ) : null}
-                <Ionicons
-                  name={expanded ? "chevron-up" : "chevron-down"}
+                <Icon
+                  name={expanded ? "chevronUp" : "chevronDown"}
                   size={14}
                   color={palette.textSubtle}
                 />
@@ -985,7 +985,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           <>
             {conflict ? (
               <View style={[styles.warningRow, { borderColor: palette.warning }]}>
-                <Ionicons name="alert-circle-outline" size={14} color={palette.warning} />
+                <Icon name="warning" size={14} color={palette.warning} />
                 <Text style={[TYPOGRAPHY.micro, { color: palette.warning, flex: 1 }]}>
                   A target file has unsaved edits, or the active buffer changed. Save the file,
                   then review this proposal again.
@@ -1002,8 +1002,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                 }
                 style={styles.row}
               >
-                <Ionicons
-                  name={deleteConfirmed ? "checkbox" : "square-outline"}
+                <Icon
+                  name={deleteConfirmed ? "checkbox" : "square"}
                   size={16}
                   color={deleteConfirmed ? palette.danger : palette.textSubtle}
                 />
@@ -1094,7 +1094,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               style={[styles.headerPill, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Conversation history"
             >
-              <Ionicons name="chatbubbles-outline" size={ICON_SIZES.sm} color={palette.text} />
+              <Icon name="chats" size={ICON_SIZES.sm} color={palette.text} />
               <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>Chats</Text>
             </Pressable>
             <Pressable
@@ -1102,7 +1102,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               style={[styles.headerPill, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Select AI model"
             >
-              <Ionicons name="hardware-chip-outline" size={ICON_SIZES.sm} color={palette.accent} />
+              <Icon name="cpu" size={ICON_SIZES.sm} color={palette.accent} />
               <Text numberOfLines={1} style={[TYPOGRAPHY.caption, { color: palette.text, maxWidth: 92 }]}>
                 {selectedModelLabel}
               </Text>
@@ -1123,7 +1123,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               },
             ]}
           >
-            <Ionicons name="flash-outline" size={12} color={manualMode === null ? palette.accent : palette.textMuted} />
+            <Icon name="zap" size={12} color={manualMode === null ? palette.accent : palette.textMuted} />
             <Text style={[TYPOGRAPHY.caption, { color: manualMode === null ? palette.accent : palette.textMuted }]}>
               Auto ({detectedMode})
             </Text>
@@ -1151,7 +1151,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         </ScrollView>
         {messages.some((message) => message.role === "user") && !streaming ? (
           <Pressable onPress={handleRegenerate} style={styles.regenBtn} accessibilityLabel="Regenerate response">
-            <Ionicons name="refresh-outline" size={ICON_SIZES.sm} color={palette.textMuted} />
+            <Icon name="refresh" size={ICON_SIZES.sm} color={palette.textMuted} />
             <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>Retry</Text>
           </Pressable>
         ) : null}
@@ -1168,7 +1168,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           </View>
         ) : messages.length === 0 ? (
           <EmptyState
-            icon="sparkles-outline"
+            icon="ai"
             title={`Ready in ${mode.toUpperCase()} mode`}
             description={MODES.find((item) => item.id === mode)?.hint || "Ask anything about your workspace."}
           />
@@ -1188,20 +1188,25 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                     styles.bubble,
                     {
                       alignSelf: isUser ? "flex-end" : "stretch",
-                      backgroundColor: isUser ? palette.accentMuted : palette.surface,
+                      backgroundColor: isUser ? palette.accent : palette.surface,
                       borderColor: isUser ? palette.accent : palette.border,
                       maxWidth: isUser ? "86%" : "100%",
                     },
                   ]}
                 >
                   <View style={styles.rowBetween}>
-                    <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.micro,
+                        { color: isUser ? palette.onAccent : palette.textSubtle, opacity: isUser ? 0.85 : 1 },
+                      ]}
+                    >
                       {isUser ? "You" : item.model || "NexPulse AI"}
                     </Text>
                     {!isUser && item.content ? (
                       <Pressable onPress={() => void handleCopy(item.content, String(index))} hitSlop={8}>
-                        <Ionicons
-                          name={copiedKey === String(index) ? "checkmark" : "copy-outline"}
+                        <Icon
+                          name={copiedKey === String(index) ? "check" : "copy"}
                           size={13}
                           color={copiedKey === String(index) ? palette.success : palette.textMuted}
                         />
@@ -1221,8 +1226,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                               {segment.language || "code"}
                             </Text>
                             <Pressable onPress={() => void handleCopy(segment.value, copyKey)} style={styles.copyBtn}>
-                              <Ionicons
-                                name={copiedKey === copyKey ? "checkmark" : "copy-outline"}
+                              <Icon
+                                name={copiedKey === copyKey ? "check" : "copy"}
                                 size={13}
                                 color={copiedKey === copyKey ? palette.success : palette.textMuted}
                               />
@@ -1245,7 +1250,11 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                       );
                     }
                     return (
-                      <Text key={segmentIndex} selectable style={[TYPOGRAPHY.body, { color: palette.text }]}>
+                      <Text
+                        key={segmentIndex}
+                        selectable
+                        style={[TYPOGRAPHY.body, { color: isUser ? palette.onAccent : palette.text }]}
+                      >
                         {segment.value.trim()}
                       </Text>
                     );
@@ -1307,7 +1316,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           <View style={[styles.errorBanner, { backgroundColor: palette.surface, borderColor: palette.danger }]}>
             <Text style={[TYPOGRAPHY.caption, { color: palette.danger, flex: 1 }]}>{error}</Text>
             <Pressable onPress={() => setError(null)}>
-              <Ionicons name="close" size={ICON_SIZES.sm} color={palette.danger} />
+              <Icon name="close" size={ICON_SIZES.sm} color={palette.danger} />
             </Pressable>
           </View>
         ) : null}
@@ -1332,7 +1341,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               accessibilityLabel="Stop generation"
               style={[styles.sendBtn, { backgroundColor: palette.danger }]}
             >
-              <Ionicons name="stop" size={ICON_SIZES.md} color="#fff" />
+              <Icon name="stop" size={ICON_SIZES.md} color="#fff" />
             </Pressable>
           ) : (
             <Pressable
@@ -1344,8 +1353,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                 { backgroundColor: input.trim() ? palette.accent : palette.surfaceSubtle },
               ]}
             >
-              <Ionicons
-                name="arrow-up"
+              <Icon
+                name="arrowUp"
                 size={ICON_SIZES.md}
                 color={input.trim() ? palette.onAccent : palette.textSubtle}
               />
@@ -1362,7 +1371,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               Models are reported by the AI service. Availability and entitlements remain server-authoritative.
             </Text>
             <View style={[styles.searchRow, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-              <Ionicons name="search-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+              <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
               <TextInput
                 value={modelSearch}
                 onChangeText={setModelSearch}
@@ -1436,7 +1445,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                 <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>The model the service picks</Text>
               </View>
               {selectedModel === "" ? (
-                <Ionicons name="checkmark-circle" size={ICON_SIZES.md} color={palette.accent} />
+                <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
               ) : null}
             </Pressable>
             <ScrollView style={{ maxHeight: 360 }}>
@@ -1469,14 +1478,15 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                         </Text>
                       </Pressable>
                       <Pressable onPress={() => void toggleModelFavorite(model.id)} hitSlop={8}>
-                        <Ionicons
-                          name={modelFavorites.includes(model.id) ? "star" : "star-outline"}
+                        <Icon
+                          name="star"
                           size={ICON_SIZES.md}
                           color={modelFavorites.includes(model.id) ? palette.warning : palette.textSubtle}
+                          fill={modelFavorites.includes(model.id) ? palette.warning : "none"}
                         />
                       </Pressable>
                       {selected ? (
-                        <Ionicons name="checkmark-circle" size={ICON_SIZES.md} color={palette.accent} />
+                        <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
                       ) : null}
                     </View>
                   );
@@ -1493,7 +1503,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             <View style={styles.rowBetween}>
               <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Conversations</Text>
               <Pressable onPress={handleNewConversation} style={[styles.headerPill, { borderColor: palette.accent }]}>
-                <Ionicons name="add" size={ICON_SIZES.sm} color={palette.accent} />
+                <Icon name="plus" size={ICON_SIZES.sm} color={palette.accent} />
                 <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>New</Text>
               </Pressable>
             </View>
@@ -1521,10 +1531,10 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                       </Text>
                     </Pressable>
                     <Pressable onPress={() => openRename(conversation)} hitSlop={8}>
-                      <Ionicons name="pencil-outline" size={ICON_SIZES.sm} color={palette.textMuted} />
+                      <Icon name="pencil" size={ICON_SIZES.sm} color={palette.textMuted} />
                     </Pressable>
                     <Pressable onPress={() => handleDeleteConversation(conversation)} hitSlop={8}>
-                      <Ionicons name="trash-outline" size={ICON_SIZES.sm} color={palette.danger} />
+                      <Icon name="trash" size={ICON_SIZES.sm} color={palette.danger} />
                     </Pressable>
                   </View>
                 ))
@@ -1735,6 +1745,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
+    fontFamily: FONTS.sans.regular,
   },
   sendBtn: {
     width: 42,

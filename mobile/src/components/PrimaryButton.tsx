@@ -51,7 +51,7 @@ export function PrimaryButton({
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : (
-        <Text style={[TYPOGRAPHY.bodyMedium, { color: fg, fontWeight: "600" }]}>
+        <Text style={[TYPOGRAPHY.bodySemibold, { color: fg }]}>
           {label}
         </Text>
       )}

@@ -9,12 +9,12 @@ import {
   Text,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Icon } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { getFileContent, getFileTree } from "../services/fileService";
@@ -174,7 +174,7 @@ export function PreviewScreen() {
       <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
         <ScreenHeader title="Live Preview" onBack={() => navigation.goBack()} />
         <EmptyState
-          icon="globe-outline"
+          icon="globe"
           title="No project selected"
           description="Open a web project first to launch live HTML/CSS/JS preview."
         />
@@ -195,7 +195,7 @@ export function PreviewScreen() {
                 onPress={() => setIssuesOpen(true)}
                 style={[styles.issueBadge, { borderColor: palette.danger, backgroundColor: palette.surface }]}
               >
-                <Ionicons name="bug-outline" size={14} color={palette.danger} />
+                <Icon name="bug" size={14} color={palette.danger} />
                 <Text style={[TYPOGRAPHY.micro, { color: palette.danger }]}>
                   {issues.length + missingAssets.length}
                 </Text>
@@ -206,8 +206,8 @@ export function PreviewScreen() {
               style={[styles.iconBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Toggle mobile or tablet viewport"
             >
-              <Ionicons
-                name={viewportMode === "mobile" ? "phone-portrait-outline" : "tablet-landscape-outline"}
+              <Icon
+                name={viewportMode === "mobile" ? "smartphone" : "tablet"}
                 size={ICON_SIZES.sm}
                 color={palette.text}
               />
@@ -220,7 +220,7 @@ export function PreviewScreen() {
               style={[styles.iconBtn, { borderColor: palette.border, backgroundColor: palette.surface }]}
               accessibilityLabel="Refresh preview"
             >
-              <Ionicons name="refresh" size={ICON_SIZES.sm} color={palette.accent} />
+              <Icon name="refresh" size={ICON_SIZES.sm} color={palette.accent} />
             </Pressable>
           </>
         }
@@ -229,11 +229,11 @@ export function PreviewScreen() {
       {htmlEntries.length > 1 ? (
         <View style={[styles.entryBar, { backgroundColor: palette.bgElevated, borderBottomColor: palette.border }]}>
           <Pressable onPress={() => setEntryPickerOpen(true)} style={styles.entryBtn}>
-            <Ionicons name="document-outline" size={14} color={palette.accent} />
+            <Icon name="file" size={14} color={palette.accent} />
             <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>
               Entry: {selectedEntryPath}
             </Text>
-            <Ionicons name="chevron-down" size={14} color={palette.textSubtle} />
+            <Icon name="chevronDown" size={14} color={palette.textSubtle} />
           </Pressable>
         </View>
       ) : null}
@@ -244,7 +244,7 @@ export function PreviewScreen() {
         </View>
       ) : !debouncedHtml ? (
         <EmptyState
-          icon="code-slash-outline"
+          icon="code"
           title="No HTML entry file found"
           description="Create an index.html (or another .html file) in this project to preview HTML, CSS, and JavaScript."
         />

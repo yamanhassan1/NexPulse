@@ -9,8 +9,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../contexts/ThemeContext";
+import { Icon } from "./icons";
 import {
   TEMPLATES,
   TEMPLATE_CATEGORIES,
@@ -167,12 +167,12 @@ export function TemplatePickerModal({
               </Text>
             </View>
             <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
-              <Ionicons name="close" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Icon name="close" size={ICON_SIZES.md} color={palette.textMuted} />
             </Pressable>
           </View>
 
           <View style={[styles.searchRow, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-            <Ionicons name="search-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
             <TextInput
               value={search}
               onChangeText={setSearch}
@@ -241,7 +241,7 @@ export function TemplatePickerModal({
                       </Text>
                     </View>
                     {active ? (
-                      <Ionicons name="checkmark-circle" size={ICON_SIZES.md} color={palette.accent} />
+                      <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
                     ) : null}
                   </Pressable>
                 );

@@ -8,9 +8,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon } from "./icons";
 import type { ThemeType } from "../theme/themes";
 
 interface Props {
@@ -112,7 +112,7 @@ export function ThemePickerModal({ visible, onClose }: Props) {
               </Text>
             </View>
             <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
-              <Ionicons name="close" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Icon name="close" size={ICON_SIZES.md} color={palette.textMuted} />
             </Pressable>
           </View>
 
@@ -128,8 +128,8 @@ export function ThemePickerModal({ visible, onClose }: Props) {
             accessibilityRole="switch"
             accessibilityState={{ checked: followSystem }}
           >
-            <Ionicons
-              name="phone-portrait-outline"
+            <Icon
+              name="smartphone"
               size={ICON_SIZES.sm}
               color={followSystem ? palette.accent : palette.textMuted}
             />
@@ -141,15 +141,15 @@ export function ThemePickerModal({ visible, onClose }: Props) {
                 Switch between the default dark and light theme automatically
               </Text>
             </View>
-            <Ionicons
-              name={followSystem ? "checkbox" : "square-outline"}
+            <Icon
+              name={followSystem ? "checkbox" : "square"}
               size={ICON_SIZES.md}
               color={followSystem ? palette.accent : palette.textSubtle}
             />
           </Pressable>
 
           <View style={[styles.searchRow, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-            <Ionicons name="search-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
             <TextInput
               value={search}
               onChangeText={setSearch}
@@ -159,7 +159,7 @@ export function ThemePickerModal({ visible, onClose }: Props) {
             />
             {search ? (
               <Pressable onPress={() => setSearch("")} hitSlop={8} accessibilityLabel="Clear search">
-                <Ionicons name="close-circle" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                <Icon name="closeCircle" size={ICON_SIZES.sm} color={palette.textSubtle} />
               </Pressable>
             ) : null}
           </View>
@@ -243,14 +243,15 @@ export function ThemePickerModal({ visible, onClose }: Props) {
                       hitSlop={8}
                       accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
                     >
-                      <Ionicons
-                        name={isFavorite ? "star" : "star-outline"}
+                      <Icon
+                        name="star"
                         size={ICON_SIZES.md}
                         color={isFavorite ? palette.warning : palette.textSubtle}
+                        fill={isFavorite ? palette.warning : "none"}
                       />
                     </Pressable>
                     {active ? (
-                      <Ionicons name="checkmark-circle" size={ICON_SIZES.md} color={palette.accent} />
+                      <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
                     ) : null}
                   </Pressable>
                 );

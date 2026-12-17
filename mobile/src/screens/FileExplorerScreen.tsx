@@ -12,7 +12,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -35,7 +34,8 @@ import { ScreenHeader } from "../components/ScreenHeader";
 import { EmptyState } from "../components/EmptyState";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TemplatePickerModal } from "../components/TemplatePickerModal";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon } from "../components/icons";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { FileNode } from "../types/api";
 
 const flattenNodes = (nodes: FileNode[], prefix = ""): Array<FileNode & { relPath: string }> => {
@@ -405,7 +405,7 @@ export function FileExplorerScreen() {
               accessibilityLabel="New file"
               hitSlop={8}
             >
-              <Ionicons name="document-outline" size={ICON_SIZES.md} color={palette.text} />
+              <Icon name="filePlus" size={ICON_SIZES.md} color={palette.text} />
             </Pressable>
             <Pressable
               onPress={() => {
@@ -415,14 +415,14 @@ export function FileExplorerScreen() {
               accessibilityLabel="New folder"
               hitSlop={8}
             >
-              <Ionicons name="folder-outline" size={ICON_SIZES.md} color={palette.text} />
+              <Icon name="folderPlus" size={ICON_SIZES.md} color={palette.text} />
             </Pressable>
             <Pressable
               onPress={() => setMenuOpen(true)}
               accessibilityLabel="More file actions"
               hitSlop={8}
             >
-              <Ionicons name="ellipsis-horizontal" size={ICON_SIZES.md} color={palette.text} />
+              <Icon name="more" size={ICON_SIZES.md} color={palette.text} />
             </Pressable>
           </>
         }
@@ -435,7 +435,7 @@ export function FileExplorerScreen() {
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
-          <Ionicons name="search-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+          <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
           <TextInput
             value={search}
             onChangeText={setSearch}
@@ -453,7 +453,7 @@ export function FileExplorerScreen() {
             { backgroundColor: palette.surface, borderColor: palette.warning },
           ]}
         >
-          <Ionicons name="trash-outline" size={ICON_SIZES.sm} color={palette.warning} />
+          <Icon name="trash" size={ICON_SIZES.sm} color={palette.warning} />
           <Text numberOfLines={1} style={[TYPOGRAPHY.caption, { color: palette.text, flex: 1 }]}>
             Deleted {undoBatch.label}
           </Text>
@@ -461,14 +461,14 @@ export function FileExplorerScreen() {
             <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>Undo</Text>
           </Pressable>
           <Pressable onPress={() => setUndoBatch(null)} hitSlop={8}>
-            <Ionicons name="close" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            <Icon name="close" size={ICON_SIZES.sm} color={palette.textSubtle} />
           </Pressable>
         </View>
       ) : null}
 
       {error ? (
         <EmptyState
-          icon="alert-circle-outline"
+          icon="alert"
           title="Could not load files"
           description={error}
           actionLabel="Retry"
@@ -488,7 +488,7 @@ export function FileExplorerScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              icon="folder-open-outline"
+              icon="folderOpen"
               title="Folder is empty"
               description="Create a new file or folder using the header actions."
             />
@@ -523,8 +523,8 @@ export function FileExplorerScreen() {
                   { backgroundColor: palette.surface, borderColor: palette.border },
                 ]}
               >
-                <Ionicons
-                  name={isFolder ? "folder" : "document-text-outline"}
+                <Icon
+                  name={isFolder ? "folder" : "fileText"}
                   size={ICON_SIZES.md}
                   color={isFolder ? palette.accent : palette.textMuted}
                 />
@@ -546,15 +546,15 @@ export function FileExplorerScreen() {
                   hitSlop={8}
                   accessibilityLabel={`Rename ${item.name}`}
                 >
-                  <Ionicons name="pencil-outline" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                  <Icon name="pencil" size={ICON_SIZES.sm} color={palette.textSubtle} />
                 </Pressable>
                 <Pressable
                   onPress={() => setActionNode(item)}
                   hitSlop={8}
                   accessibilityLabel={`Actions for ${item.name}`}
                 >
-                  <Ionicons
-                    name="ellipsis-vertical"
+                  <Icon
+                    name="moreVertical"
                     size={ICON_SIZES.sm}
                     color={palette.textSubtle}
                   />
@@ -577,7 +577,7 @@ export function FileExplorerScreen() {
               }}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="albums-outline" size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name="template" size={ICON_SIZES.md} color={palette.accent} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
                 New from template
               </Text>
@@ -587,7 +587,7 @@ export function FileExplorerScreen() {
               disabled={importing}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="cloud-upload-outline" size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name="cloudUpload" size={ICON_SIZES.md} color={palette.accent} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
                 {importing ? "Importing..." : "Import files"}
               </Text>
@@ -596,7 +596,7 @@ export function FileExplorerScreen() {
               onPress={() => void handleExport()}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="cloud-download-outline" size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name="cloudDownload" size={ICON_SIZES.md} color={palette.accent} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
                 Export project
               </Text>
@@ -608,7 +608,7 @@ export function FileExplorerScreen() {
               }}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="refresh-outline" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Icon name="refresh" size={ICON_SIZES.md} color={palette.textMuted} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Refresh</Text>
             </Pressable>
           </View>
@@ -630,7 +630,7 @@ export function FileExplorerScreen() {
               }}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="arrow-forward-circle-outline" size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name="move" size={ICON_SIZES.md} color={palette.accent} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Move to...</Text>
             </Pressable>
             <Pressable
@@ -641,7 +641,7 @@ export function FileExplorerScreen() {
               }}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="copy-outline" size={ICON_SIZES.md} color={palette.accent} />
+              <Icon name="copy" size={ICON_SIZES.md} color={palette.accent} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Copy to...</Text>
             </Pressable>
             <Pressable
@@ -653,14 +653,14 @@ export function FileExplorerScreen() {
               }}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="pencil-outline" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Icon name="pencil" size={ICON_SIZES.md} color={palette.textMuted} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Rename</Text>
             </Pressable>
             <Pressable
               onPress={() => actionNode && handleDelete(actionNode)}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
-              <Ionicons name="trash-outline" size={ICON_SIZES.md} color={palette.danger} />
+              <Icon name="trash" size={ICON_SIZES.md} color={palette.danger} />
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.danger, flex: 1 }]}>Delete</Text>
             </Pressable>
           </View>
@@ -684,7 +684,7 @@ export function FileExplorerScreen() {
                   onPress={() => void handleTransfer(folder)}
                   style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
                 >
-                  <Ionicons name="folder-outline" size={ICON_SIZES.sm} color={palette.accent} />
+                  <Icon name="folder" size={ICON_SIZES.sm} color={palette.accent} />
                   <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
                     {folder.relPath}
                   </Text>
@@ -827,5 +827,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
     fontSize: 15,
+    fontFamily: FONTS.sans.regular,
   },
 });

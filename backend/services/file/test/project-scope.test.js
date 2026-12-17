@@ -7,6 +7,7 @@ import {
   deleteFile,
   getFile,
   getWorkspaceManifest,
+  importFiles,
   syncWorkspace,
   updateFile,
 } from "../src/controllers/file.controller.js";
@@ -252,6 +253,32 @@ test("deleteFile scopes deletion by user and project", async () => {
   assert.equal(filter._id, fileId);
   assert.equal(filter.owner, userId);
   assert.equal(filter.projectId, projectId);
+});
+
+test("importFiles scopes target folder lookup by user and project", async () => {
+  const parentId = "64a000000000000000000004";
+  let filter;
+  await withFindOne((query) => {
+    filter = query;
+    return { select: () => ({ lean: async () => null }) };
+  }, async () => {
+    const res = createResponse();
+    await importFiles(
+      request({
+        body: {
+          projectId,
+          parentId,
+          files: [{ path: "hello.txt", content: "hi" }],
+        },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 404);
+  });
+  assert.equal(filter._id, parentId);
+  assert.equal(filter.owner, userId);
+  assert.equal(filter.projectId, projectId);
+  assert.equal(filter.type, "folder");
 });
 
 test("workspace manifest requires the authenticated owner and project root", async () => {

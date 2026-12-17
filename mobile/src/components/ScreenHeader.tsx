@@ -1,8 +1,9 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { ICON_SIZES, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon } from "./icons";
+import { NexPulseLogo } from "./NexPulseLogo";
 
 interface Props {
   title: string;
@@ -24,9 +25,12 @@ export function ScreenHeader({ title, subtitle, onBack, right }: Props) {
             hitSlop={10}
             style={styles.backBtn}
           >
-            <Ionicons name="chevron-back" size={ICON_SIZES.lg} color={palette.text} />
+            <Icon name="chevronLeft" size={ICON_SIZES.lg} color={palette.text} />
           </Pressable>
-        ) : null}
+        ) : (
+          // Root screens carry the NexPulse mark, mirroring the web navbar.
+          <NexPulseLogo size={22} />
+        )}
         <View style={styles.titles}>
           <Text numberOfLines={1} style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>
             {title}

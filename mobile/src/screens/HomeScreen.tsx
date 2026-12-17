@@ -8,13 +8,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { NexPulseLogo } from "../components/NexPulseLogo";
 import { EmptyState } from "../components/EmptyState";
+import { Icon, type IconName } from "../components/icons";
+import { getProjectColor } from "../utils/folderColor";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { Project } from "../types/api";
 
@@ -59,24 +60,22 @@ export function HomeScreen() {
       >
         <View style={styles.header}>
           <View style={styles.brandRow}>
-            <NexPulseLogo size={36} />
-            <View>
-              <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
-                NexPulse Mobile
-              </Text>
-              <Text style={[TYPOGRAPHY.title, { color: palette.text }]}>
-                Welcome, {firstName}
-              </Text>
-            </View>
+            <NexPulseLogo size={28} wordmark wordmarkColor={palette.text} />
           </View>
+          <Text style={[TYPOGRAPHY.title, { color: palette.text, marginTop: SPACING.md }]}>
+            Welcome back, {firstName}
+          </Text>
+          <Text style={[TYPOGRAPHY.body, { color: palette.textMuted, marginTop: 2 }]}>
+            Ready to pick up where you left off?
+          </Text>
         </View>
 
         <View style={styles.statsRow}>
-          {[
-            { label: "Projects", value: String(projects.length), icon: "folder-outline" as const },
-            { label: "Starred", value: String(starredCount), icon: "star-outline" as const },
-            { label: "Recent Files", value: String(recentFiles.length), icon: "document-text-outline" as const },
-          ].map((stat) => (
+          {([
+            { label: "Projects", value: String(projects.length), icon: "folder" },
+            { label: "Starred", value: String(starredCount), icon: "star" },
+            { label: "Recent Files", value: String(recentFiles.length), icon: "fileText" },
+          ] satisfies { label: string; value: string; icon: IconName }[]).map((stat) => (
             <View
               key={stat.label}
               style={[
@@ -84,7 +83,7 @@ export function HomeScreen() {
                 { backgroundColor: palette.surface, borderColor: palette.border },
               ]}
             >
-              <Ionicons name={stat.icon} size={ICON_SIZES.sm} color={palette.accent} />
+              <Icon name={stat.icon} size={ICON_SIZES.sm} color={palette.accent} />
               <Text style={[TYPOGRAPHY.title, { color: palette.text, marginTop: SPACING.xs }]}>
                 {stat.value}
               </Text>
@@ -103,8 +102,8 @@ export function HomeScreen() {
               { backgroundColor: palette.accent },
             ]}
           >
-            <Ionicons name="add" size={ICON_SIZES.md} color={palette.onAccent} />
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.onAccent, fontWeight: "600" }]}>
+            <Icon name="plus" size={ICON_SIZES.md} color={palette.onAccent} />
+            <Text style={[TYPOGRAPHY.bodySemibold, { color: palette.onAccent }]}>
               New Project
             </Text>
           </Pressable>
@@ -120,8 +119,8 @@ export function HomeScreen() {
               },
             ]}
           >
-            <Ionicons name="sparkles-outline" size={ICON_SIZES.md} color={palette.accent} />
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, fontWeight: "600" }]}>
+            <Icon name="ai" size={ICON_SIZES.md} color={palette.accent} />
+            <Text style={[TYPOGRAPHY.bodySemibold, { color: palette.text }]}>
               Ask AI
             </Text>
           </Pressable>
@@ -133,7 +132,7 @@ export function HomeScreen() {
 
         {projects.length === 0 && !projectsLoading ? (
           <EmptyState
-            icon="folder-open-outline"
+            icon="folderOpen"
             title="No projects yet"
             description="Create a project to browse files, code, run terminal sessions, and chat with AI."
             actionLabel="Create Project"
@@ -151,7 +150,7 @@ export function HomeScreen() {
                 ]}
               >
                 <View style={styles.cardLeft}>
-                  <Ionicons name="code-working-outline" size={ICON_SIZES.md} color={palette.accent} />
+                  <Icon name="folder" size={ICON_SIZES.md} color={getProjectColor(project.name)} />
                   <View style={{ flex: 1 }}>
                     <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
                       {project.name}
@@ -161,7 +160,7 @@ export function HomeScreen() {
                     </Text>
                   </View>
                 </View>
-                <Ionicons name="chevron-forward" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                <Icon name="chevronRight" size={ICON_SIZES.sm} color={palette.textSubtle} />
               </Pressable>
             ))}
           </View>
@@ -189,7 +188,7 @@ export function HomeScreen() {
                   ]}
                 >
                   <View style={styles.cardLeft}>
-                    <Ionicons name="document-text-outline" size={ICON_SIZES.md} color={palette.textMuted} />
+                    <Icon name="fileText" size={ICON_SIZES.md} color={palette.textMuted} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
                         {file.name}
@@ -199,7 +198,7 @@ export function HomeScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Ionicons name="chevron-forward" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                  <Icon name="chevronRight" size={ICON_SIZES.sm} color={palette.textSubtle} />
                 </Pressable>
               ))}
             </View>
@@ -221,7 +220,7 @@ export function HomeScreen() {
                   ]}
                 >
                   <View style={styles.cardLeft}>
-                    <Ionicons name="pulse-outline" size={ICON_SIZES.md} color={palette.success} />
+                    <Icon name="activity" size={ICON_SIZES.md} color={palette.success} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
                         {evt.title}

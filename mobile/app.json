@@ -6,6 +6,7 @@
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "nexpulse",
+    "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.nexpulse.app",
@@ -15,6 +16,11 @@
       "package": "com.nexpulse.app",
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#06B6D4",
+        "monochromeImage": "./assets/adaptive-icon.png"
+      },
       "scheme": [
         "com.googleusercontent.apps.786531551124-kmk8uihcarab4og6hj1rt3oh5umcpkt9"
       ]

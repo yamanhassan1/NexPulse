@@ -10,12 +10,12 @@ import {
   View,
   type ScrollViewInstance,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useNavigation, useRoute } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import { io, Socket } from "socket.io-client";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Icon, type IconName } from "../components/icons";
 import { getTerminalBaseUrl } from "../constants/config";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -185,7 +185,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
       <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
         <ScreenHeader title="Terminal" onBack={handleGoBack} />
         <EmptyState
-          icon="terminal-outline"
+          icon="terminal"
           title="No active project"
           description="Open a project workspace to launch an isolated Docker terminal session."
         />
@@ -253,19 +253,23 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
         </ScrollView>
 
         <View style={[styles.quickBar, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}>
-          {[
+          {([
             { label: "Ctrl+C", onPress: () => writeRaw("\x03") },
             { label: "Tab", onPress: () => writeRaw("\t") },
-            { label: "↑", onPress: handleHistoryUp },
-            { label: "↓", onPress: handleHistoryDown },
+            { icon: "arrowUp", onPress: handleHistoryUp },
+            { icon: "arrowDown", onPress: handleHistoryDown },
             { label: "Clear", onPress: () => setOutput("") },
-          ].map((k) => (
+          ] as { label?: string; icon?: IconName; onPress: () => void }[]).map((k) => (
             <Pressable
-              key={k.label}
+              key={k.label ?? k.icon}
               onPress={k.onPress}
               style={[styles.quickKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>{k.label}</Text>
+              {k.icon ? (
+                <Icon name={k.icon} size={ICON_SIZES.sm} color={palette.text} />
+              ) : (
+                <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>{k.label}</Text>
+              )}
             </Pressable>
           ))}
         </View>
@@ -293,8 +297,8 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
               { backgroundColor: status === "ready" ? palette.accent : palette.surfaceSubtle },
             ]}
           >
-            <Ionicons
-              name="return-down-back"
+            <Icon
+              name="enter"
               size={ICON_SIZES.sm}
               color={status === "ready" ? palette.onAccent : palette.textSubtle}
             />

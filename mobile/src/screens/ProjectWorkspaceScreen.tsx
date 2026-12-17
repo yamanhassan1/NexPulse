@@ -11,14 +11,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { getProjectById, renameProject } from "../services/projectService";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { Icon } from "../components/icons";
+import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { Project } from "../types/api";
 
 export function ProjectWorkspaceScreen() {
@@ -90,7 +90,7 @@ export function ProjectWorkspaceScreen() {
         onBack={() => navigation.goBack()}
         right={
           <Pressable onPress={() => setRenameOpen(true)} hitSlop={8}>
-            <Ionicons name="settings-outline" size={ICON_SIZES.md} color={palette.text} />
+            <Icon name="settings" size={ICON_SIZES.md} color={palette.text} />
           </Pressable>
         }
       />
@@ -110,7 +110,7 @@ export function ProjectWorkspaceScreen() {
               {
                 title: "Files",
                 subtitle: "Browse, create & edit",
-                icon: "folder-open-outline" as const,
+                icon: "folderOpen" as const,
                 onPress: () =>
                   navigation.navigate("FileExplorer", {
                     projectId,
@@ -120,7 +120,7 @@ export function ProjectWorkspaceScreen() {
               {
                 title: "AI Assistant",
                 subtitle: "Ask, Build & Agent",
-                icon: "sparkles-outline" as const,
+                icon: "ai" as const,
                 onPress: () =>
                   navigation.navigate("MainTabs", {
                     screen: "AITab",
@@ -130,7 +130,7 @@ export function ProjectWorkspaceScreen() {
               {
                 title: "Terminal",
                 subtitle: "Docker sandbox shell",
-                icon: "terminal-outline" as const,
+                icon: "terminal" as const,
                 onPress: () =>
                   navigation.navigate("Terminal", {
                     projectId,
@@ -140,7 +140,7 @@ export function ProjectWorkspaceScreen() {
               {
                 title: "Live Preview",
                 subtitle: "HTML, CSS & JS WebView",
-                icon: "globe-outline" as const,
+                icon: "globe" as const,
                 onPress: () =>
                   navigation.navigate("Preview", {
                     projectId,
@@ -157,7 +157,7 @@ export function ProjectWorkspaceScreen() {
                 ]}
               >
                 <View style={[styles.toolIcon, { backgroundColor: palette.accentMuted }]}>
-                  <Ionicons name={tool.icon} size={ICON_SIZES.lg} color={palette.accent} />
+                  <Icon name={tool.icon} size={ICON_SIZES.lg} color={palette.accent} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>{tool.title}</Text>
@@ -165,7 +165,7 @@ export function ProjectWorkspaceScreen() {
                     {tool.subtitle}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={ICON_SIZES.md} color={palette.textSubtle} />
+                <Icon name="chevronRight" size={ICON_SIZES.md} color={palette.textSubtle} />
               </Pressable>
             ))}
           </View>
@@ -198,11 +198,11 @@ export function ProjectWorkspaceScreen() {
                       { backgroundColor: palette.surface, borderColor: palette.border },
                     ]}
                   >
-                    <Ionicons name="document-text-outline" size={ICON_SIZES.md} color={palette.accent} />
+                    <Icon name="fileText" size={ICON_SIZES.md} color={palette.accent} />
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
                       {file.name}
                     </Text>
-                    <Ionicons name="chevron-forward" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                    <Icon name="chevronRight" size={ICON_SIZES.sm} color={palette.textSubtle} />
                   </Pressable>
                 ))}
               </View>
@@ -296,5 +296,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
     fontSize: 15,
+    fontFamily: FONTS.sans.regular,
   },
 });
