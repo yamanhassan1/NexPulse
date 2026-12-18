@@ -58,3 +58,31 @@ terminal service binds each PTY/container to the authenticated user and project
 used at initialization. The file-service manifest and sync operations use
 revision tokens so stale terminal writes cannot overwrite concurrent editor
 updates.
+
+## RC1 additions
+
+### Workspace event channel
+
+Clients may subscribe to project change notifications on the same Socket.IO
+connection used for the terminal:
+
+- `project:subscribe` `(projectId, ack)` - the server verifies project access for the
+  authenticated socket user before joining `project:<projectId>`; the ack receives
+  `{subscribed: true}` or `{subscribed: false, reason}`.
+- `project:unsubscribe` `(projectId)`.
+- `project:event` `{projectId, type, at}` - identifier-only notification published by
+  the file service on Redis `nexpulse:project-events` after successful writes.
+  Clients refresh through authenticated HTTP; payloads never contain file content.
+
+### Client contracts
+
+- `terminal:write` takes a **string** payload (the server also tolerates `{data}`);
+  frames over 64 KB are rejected.
+- `terminal:close` accepts an optional payload object (`{sessionId}`) and/or an ack
+  callback; the server never assumes the first argument is a function.
+
+### Origin handling
+
+The gateway validates the WebSocket `Origin` (same-origin or allowlisted) and strips
+it before proxying to the internal terminal service, which is not a browser-facing
+origin boundary.

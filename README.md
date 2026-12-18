@@ -1,8 +1,10 @@
 # NexPulse
 
-NexPulse is a browser-based project workspace. Users can sign in, manage
-projects, import and edit project files, and preview the result inside the
-editor.
+NexPulse is a cross-platform AI development environment with a React/Vite Web
+IDE and an Expo/React Native Android app. Users sign in, manage projects, edit
+files with an AI coding assistant, run isolated terminal sessions, search and
+replace across a project, and review AI-proposed file changes before applying
+them.
 
 The project is intentionally split into small services behind one gateway. That
 keeps each part easy to explain and gives future features (collaboration, billing)
@@ -44,6 +46,16 @@ and the frontend groups its app bootstrap, feature UI, and shared layers.
 - An in-editor preview pane that renders the project's `index.html` together
   with its linked CSS and JS in a sandboxed iframe, with debounced reloads while
   you type.
+- Source control per project: Git status, staging, commits, branches, merge with
+  conflict resolution, and remotes with fetch/push/pull.
+- Project-wide search and replace with filters, exclusions and stale-result
+  protection.
+- An AI coding assistant (Ask/Build/Agent) with streaming, model selection,
+  proposals that require approval, and rollback.
+- An isolated Docker terminal with multi-session support, proxied through the gateway.
+- Cross-client workspace events so Web and Mobile refresh when a project changes.
+- An Expo Android app with Credential Manager Google sign-in, the same theme
+  registry, and a touch-first editor, terminal and AI workspace.
 - A gateway that adds CORS, cookie parsing, request logging, a login rate limit,
   a cross-site request guard, and session protection in one place.
 
@@ -52,10 +64,13 @@ and the frontend groups its app bootstrap, feature UI, and shared layers.
 ```mermaid
 flowchart LR
     B["Browser<br>React + Vite<br>:5173"]
+    MB["Android<br>Expo React Native"]
     G["Gateway<br>Express<br>:8000"]
     A["Auth service<br>Express<br>:8001"]
     P["Project service<br>Express<br>:8002"]
     FS["File service<br>Express<br>:8003"]
+    AI["AI service<br>Express<br>:8004"]
+    T["Terminal service<br>Socket.IO + Docker<br>:8005"]
     F[("Firebase Auth")]
     M[("MongoDB<br>users + projects + files")]
     R[("Redis<br>sessions + cache")]
@@ -64,6 +79,9 @@ flowchart LR
     G -->|"/api/auth/*"| A
     G -->|"/api/project/*<br>session checked"| P
     G -->|"/api/file/*<br>session checked"| FS
+    G -->|"/api/ai/*"| AI
+    G -->|"/socket.io"| T
+    MB -->|"all API calls"| G
     G -->|"/api/me"| G
     A -->|"verifyIdToken"| F
     A --> M
@@ -92,6 +110,9 @@ records.
 | Project service | `backend/services/project/` | `8002` | Project CRUD, rename, starred list, Redis cache |
 | File service | `backend/services/file/` | `8003` | File tree, file content, soft delete + restore |
 | Shared code | `backend/shared/` | n/a | Redis client and HTTP error handler |
+| AI service | `backend/services/ai/` | `8004` | Models, streaming chat, proposals, approval metadata |
+| Terminal service | `backend/services/terminal/` | `8005` | Docker-isolated PTY sessions and workspace sync |
+| Mobile app | `mobile/` | n/a | Expo Android IDE client |
 | Redis | Docker or local install | `6379` | Sessions and project-list cache |
 | MongoDB | Local or Atlas | n/a | Users, projects, and file metadata |
 | Firebase | Google cloud | n/a | Google and email/password sign-in |
@@ -104,6 +125,8 @@ records.
 - **Backend:** Node.js, Express 5, `express-http-proxy`, `dotenv`, `cors`,
   `cookie-parser`, `morgan`, `nodemon`.
 - **Data:** MongoDB + Mongoose, Redis + `ioredis`.
+- **Mobile:** Expo SDK 58, React Native 0.88, React 19, TypeScript, Socket.IO
+  client, `react-native-svg`, Lucide icons, `expo-secure-store`.
 - **Identity:** Firebase Authentication (browser) and `firebase-admin` (server).
 
 ## Quick start
@@ -221,6 +244,15 @@ Work on the frontend:
 - [Components](./docs/frontend/components.md)
 - [Styling and theme](./docs/frontend/styling-and-theme.md)
 
+Work on mobile and the IDE subsystems:
+
+- [Mobile architecture](./docs/MOBILE_ARCHITECTURE.md)
+- [Source control](./docs/engineering/SOURCE_CONTROL.md)
+- [Project-wide search](./docs/engineering/PROJECT_SEARCH.md)
+- [Cross-platform synchronization](./docs/engineering/CROSS_PLATFORM_SYNC.md)
+- [Terminal protocol](./docs/TERMINAL_API_AND_SOCKET_PROTOCOL.md)
+- [Android production release](./docs/ANDROID_PRODUCTION_RELEASE.md)
+
 Run and operate:
 
 - [Getting started](./docs/getting-started.md)
@@ -237,10 +269,18 @@ Project history and direction:
 
 ## Status
 
-The core workspace is implemented: authentication, project management,
-persistent project files, an editor, and an in-editor preview. A real AI
-assistant or external generation provider is future work; see the
-[roadmap](./docs/roadmap.md) for known gaps and next steps.
+The cross-platform IDE is implemented: authentication (Web Firebase, Android
+Credential Manager), project management, persistent files, the Web and Mobile
+editors, in-editor preview, an AI coding assistant with proposal approval and
+rollback, isolated Docker terminals, project-wide search/replace, Git source
+control and workspace synchronization.
+
+Production Android distribution is still blocked: the release APK is
+debug-signed and needs a production keystore, an HTTPS gateway URL and
+registered OAuth fingerprints. See the
+[Android production release](./docs/ANDROID_PRODUCTION_RELEASE.md) checklist and
+the [RC1 readiness report](./releases/RC1_RELEASE_READINESS.md). The
+[roadmap](./docs/roadmap.md) tracks everything else.
 
 Tests run with Node's built-in runner - no extra dependencies:
 

@@ -368,3 +368,27 @@ with the single pre-existing `deep-ocean` contrast failure matching the mobile n
    when tooling is available.
 7. **E2E tests**: Detox/Maestro flows for sign-in, project creation, file edit conflict,
    AI proposal approval, and terminal reconnect.
+
+## RC1 parity delta (latest state)
+
+Closed on Mobile since the matrix above was written:
+
+- Google sign-in on Android now uses **Credential Manager** (no browser custom URI
+  scheme); iOS and web keep the existing `expo-auth-session` flow.
+- Environment-aware gateway URL resolution (runtime override, emulator/USB/LAN defaults,
+  HTTPS-only release) with no hardcoded host.
+- **Source Control** screen: status, staging, commit, history, branches, merge/conflict
+  resolution, remotes and fetch/pull/push.
+- **Project search** screen with replace.
+- Persisted editor settings (line numbers, active line, bracket matching, word wrap,
+  tab size), file-type icons, workspace switch bar, diagnostics navigation.
+- AI context chip, quick actions, insert-into-editor and proposal review.
+- Multiple terminal sessions and keyboard-aware composers.
+- Cross-client workspace event subscription.
+
+Still Mobile-limited:
+
+- No inline AI completions, minimap, code folding or LSP symbol navigation.
+- No binary/ZIP import-export.
+- No tabbed terminal session selector (sessions run as independent screens).
+- No billing UI (no backend billing routes).

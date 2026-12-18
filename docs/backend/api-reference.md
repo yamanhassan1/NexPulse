@@ -532,10 +532,57 @@ checks, the project → file service hop) are allowed.
 ## What is not in the API
 
 - No project description update (name only).
-- No server-side search or pagination — the dashboard filters in the browser.
+- No project-wide pagination on the dashboard - the dashboard filters in the browser (project-wide text search is available through the file service).
 - No account deletion.
 - No sharing, roles, or collaboration.
-- No file versioning or conflict detection (last write wins).
+- File revisions are tracked; stale writes are rejected with HTTP 409 instead of last-write-wins.
 - No refresh-token endpoint.
 
 See [Roadmap](../roadmap.md) for the planned direction.
+
+## Git and project search (RC1)
+
+Both surfaces are project-scoped, require the gateway session cookie, and return
+`404` for projects the caller does not own. Routes are served by the file service
+through the gateway under `/api/file`.
+
+### Git source control
+
+| Method | Path | Body / query | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/file/git/:projectId/status` | - | Branch, ahead/behind, staged/unstaged/untracked/conflicted |
+| GET | `/api/file/git/:projectId/diff` | `?path=&staged=true` | Truncated unified diff |
+| GET | `/api/file/git/:projectId/history` | - | Last 50 commits |
+| GET | `/api/file/git/:projectId/branches` | - | Branches + current |
+| GET | `/api/file/git/:projectId/remotes` | - | Remote names with redacted URLs |
+| POST | `/api/file/git/:projectId/init` | - | Initialize the repository |
+| POST | `/api/file/git/:projectId/stage` | `{paths: string[]}` | Stage paths |
+| POST | `/api/file/git/:projectId/unstage` | `{paths: string[]}` | Unstage paths |
+| POST | `/api/file/git/:projectId/commit` | `{message}` | Commit staged changes (blocked while conflicted) |
+| POST | `/api/file/git/:projectId/branches` | `{name}` | Create a branch |
+| DELETE | `/api/file/git/:projectId/branches/:branchName` | URL-encoded name | Safe branch delete |
+| POST | `/api/file/git/:projectId/checkout` | `{branch}` | Switch branch (clean tree) and mirror files |
+| POST | `/api/file/git/:projectId/merge` | `{branch}` | Merge; conflicts are mirrored with markers |
+| POST | `/api/file/git/:projectId/merge/abort` | - | Abort and restore pre-merge files |
+| POST | `/api/file/git/:projectId/conflicts/resolve` | `{path, strategy: ours\|theirs\|both}` | Resolve one conflict |
+| POST | `/api/file/git/:projectId/remotes` | `{name, url}` | Add/update a remote |
+| DELETE | `/api/file/git/:projectId/remotes/:name` | - | Remove a remote |
+| POST | `/api/file/git/:projectId/fetch` | `{remote}` | Fetch |
+| POST | `/api/file/git/:projectId/push` | `{remote}` | Push current branch |
+| POST | `/api/file/git/:projectId/pull` | `{remote}` | Fast-forward pull and mirror files |
+
+Git metadata lives outside the project files (`~/.nexpulse/git/<projectId>`), working
+trees are materialized from MongoDB, commands run through `execFile` with validated
+arguments, and remote operations revalidate the URL and DNS at connection time.
+Errors: `400` invalid input, `404` project/branch/remote not found, `409` Git state
+conflict (dirty tree, unresolved conflicts, non-fast-forward), `413` project too large.
+
+### Project-wide search and replace
+
+| Method | Path | Body / query | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/file/search/:projectId` | `q`, `caseSensitive`, `wholeWord`, `regex`, `extensions`, `directory`, `limit`, `offset` | Matches with file path, line, column and preview |
+| POST | `/api/file/search/:projectId/replace` | `{q, replacement, mode: one\|all, fileId?, line?, column?, matchText?, ...filters}` | Replaces text; stale results return `409` |
+
+Search skips excluded directories, sensitive files, binaries and files over 2 MB, caps
+files/matches and enforces a wall-clock deadline with regular-expression validation.

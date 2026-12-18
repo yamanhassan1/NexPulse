@@ -49,6 +49,8 @@ The short version:
 | **Frontend** | App structure, routing/auth, Redux and contexts, components, styling/theme. |
 | **Guides** | Troubleshooting, deployment notes, contributing, roadmap. |
 | **Reference** | Environment variables and npm commands. |
+| **Engineering** | Source control, project search, cross-platform sync, terminal security and other deep subsystem notes. |
+| **Release** | Android production signing/HTTPS checklist and the RC1 readiness report (`C:\N\releases`). |
 | **Development log** | How the project was built, commit by commit. |
 
 ## Reading paths
@@ -97,6 +99,20 @@ flowchart TD
 4. [Components](./frontend/components.md)
 5. [Styling and theme](./frontend/styling-and-theme.md)
 
+### If you are working on source control, search, sync or mobile
+
+1. [Source control](./engineering/SOURCE_CONTROL.md)
+2. [Project-wide search](./engineering/PROJECT_SEARCH.md)
+3. [Cross-platform synchronization](./engineering/CROSS_PLATFORM_SYNC.md)
+4. [Mobile architecture](./MOBILE_ARCHITECTURE.md)
+5. [Terminal protocol](./TERMINAL_API_AND_SOCKET_PROTOCOL.md)
+
+### If you are cutting a release
+
+1. [Android production release](./ANDROID_PRODUCTION_RELEASE.md)
+2. [Deployment notes](./guides/deployment.md)
+3. [RC1 readiness report](../../releases/RC1_RELEASE_READINESS.md)
+
 ### If you are deploying or operating it
 
 1. [Environment variables](./reference/environment-variables.md)
@@ -111,6 +127,8 @@ docs/
 ├── README.md                         This page
 ├── getting-started.md                Run the whole stack
 ├── roadmap.md                        Current status and next steps
+├── ANDROID_PRODUCTION_RELEASE.md     Production signing and release checklist
+├── MOBILE_ARCHITECTURE.md            Android app structure and auth
 ├── concepts/
 │   ├── README.md
 │   ├── architecture.md               System design and reasoning
@@ -142,6 +160,11 @@ docs/
 │   ├── README.md
 │   ├── environment-variables.md      Every setting, by app
 │   └── scripts.md                    npm scripts and commands
+├── engineering/
+│   ├── SOURCE_CONTROL.md             Git storage, security and client UX
+│   ├── PROJECT_SEARCH.md             Project-wide search and replace
+│   ├── CROSS_PLATFORM_SYNC.md        Redis/Socket.IO workspace events
+│   └── (terminal, workspace and repo audit notes)
 └── development/
     ├── README.md                     Development log index
     └── 001-...-011-...               One page per meaningful change

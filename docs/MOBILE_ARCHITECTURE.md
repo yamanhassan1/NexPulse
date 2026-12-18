@@ -22,3 +22,24 @@
   5. `Profile` — Account info, theme switcher (Dark/Light/System), Gateway URL diagnostics, Logout.
 - **Workspace Stack** (pushed from Home/Projects):
   - `ProjectWorkspace` -> `FileExplorer` -> `CodeEditor` (syntax-aware, line numbers, find/replace, revision-safe `baseRevision` save + `409` conflict resolution) -> `Terminal` (Socket.IO `/socket.io` -> Docker sandbox PTY).
+
+## RC1 update
+
+- **Android Google auth:** Credential Manager via `react-native-nitro-google-signin`
+  (Web OAuth client as the server client ID); iOS and web keep `expo-auth-session`.
+  Sign-out clears Credential Manager state.
+- **Gateway URL resolution:** `src/utils/apiUrl.ts` + `src/constants/config.ts` -
+  stored override first, then `EXPO_PUBLIC_API_URL`; development defaults are
+  `http://10.0.2.2:8000` (emulator) or `http://localhost:8000`; release builds refuse
+  cleartext URLs. USB/LAN addresses are configured in-app (`Profile -> Gateway`).
+- **Workspace screens:** `SourceControl` (status, staging, commits, branches,
+  merge/conflicts, remotes), `ProjectSearch` (project-wide search/replace), an editor
+  workspace bar (Files/Editor/Terminal/AI), editor settings (line numbers, active line,
+  bracket matching, word wrap, tab size) and multiple terminal sessions.
+- **AI:** selection/file context chip, quick actions (Explain/Refactor/Fix/Tests/Docs/
+  Optimize), insert code into the editor, proposal review/approval/rollback.
+- **Synchronization:** `WorkspaceContext` subscribes to project events
+  (`project:subscribe` over Socket.IO) and refreshes the file tree; a clean editor
+  reloads on remote changes while a dirty editor only shows a conflict warning.
+- **Keyboard:** `KeyboardAwareComposer` uses `padding` because the app runs
+  edge-to-edge; terminal, editor and AI inputs stay above the Android keyboard.

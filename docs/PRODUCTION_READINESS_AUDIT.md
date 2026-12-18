@@ -61,3 +61,37 @@
 1. Deploy behind an HTTPS reverse proxy with `NODE_ENV=production`, a 64-char `INTERNAL_SECRET`, production `MONGODB_URI` / `REDIS_URL`, and `FRONTEND_URL` set to the exact production origin.
 2. Perform one manual Google Sign-In in staging to confirm Firebase OAuth popup -> `Set-Cookie: session=...; HttpOnly; Secure; SameSite=None` -> `GET /api/me` -> `POST /api/auth/logout`.
 3. Verify `/ready` returns `200` on all 4 services and `503` when Redis or MongoDB is stopped.
+
+---
+
+## 6. RC1 Status Update
+
+Resolved since this audit:
+
+- Web unit suite is fully green (161/161); the deep-ocean secondary-text contrast was
+  fixed in the theme registry (2.80:1 → 4.12:1) and the generated CSS regenerated.
+- Expo is on the SDK-expected patch (58.1.4); `expo install --check` passes and
+  `expo-doctor` reports only the expected non-CNG notice for the preserved native project.
+- Terminal: fixed a gateway origin rejection, an internal CORS rejection, a service crash
+  on `terminal:close` payloads, and a silently dropped `terminal:write` payload.
+- Gateway: same-origin WebSocket upgrades accepted; socket errors can no longer crash it.
+- Git: added merge/abort, structured conflict resolution, remote management with DNS
+  revalidation, redirect/proxy hardening and hook isolation.
+
+Verified in RC1: all regression suites (file 39, terminal 41, AI 75, project 1, mobile 45,
+web 161), web lint/build, Android debug+release builds, and an unauthenticated browser
+run (Edge/Playwright) at 1440×900 and 390×844 with zero horizontal overflow, only the
+expected `401 /api/me`, and working theme switching.
+
+Still blocking production release:
+
+1. Production keystore and `NEXPULSE_RELEASE_*` signing values (the release APK is
+   debug-signed).
+2. HTTPS gateway URL (release builds reject cleartext).
+3. Production OAuth SHA-1/SHA-256 registration.
+4. A real `VITE_FIREBASE_API_KEY` in the web environment.
+5. A second authenticated client/test account for two-client sync and authenticated
+   browser validation.
+
+See `C:\N\releases\RC1_RELEASE_READINESS.md` for the full evidence and the final
+recommendation (**BLOCKED - USER CONFIGURATION REQUIRED**).

@@ -114,3 +114,29 @@ API function → UI → docs.
 See [Development Log](./development/README.md) for how the current state was
 reached, and [Architecture](./concepts/architecture.md) for why the system is
 split the way it is.
+
+## RC1 status
+
+Implemented and verified since the roadmap above was written:
+
+- **Git source control** (project-scoped): status, diff, history, branches, staging,
+  commits, checkout, merge/abort, conflict resolution, remotes, fetch/push/pull with
+  URL, DNS and redirect hardening. Web and Mobile Source Control panels.
+- **Project-wide search and replace** with exclusions, filters and optimistic
+  per-file conflict detection.
+- **Workspace synchronization** events (Redis -> Socket.IO project rooms -> Web/Mobile).
+- **Android Credential Manager** Google sign-in and environment-aware gateway URL
+  resolution.
+- **Mobile IDE polish:** programming toolbar with cursor navigation, editor settings,
+  word wrap, file-type icons, AI quick actions and insert-into-editor, multi-terminal.
+- **Terminal reliability fixes** (origin handling, CORS at the internal proxy, close-ack
+  crash, write payload contract) verified on the physical device.
+
+Still open:
+
+- Terminal tabbed session selector (deferred: needs a session-context refactor).
+- Two-client live synchronization and authenticated browser validation (need a second
+  authenticated session).
+- Production release signing, HTTPS gateway and production OAuth fingerprints.
+- Web `VITE_FIREBASE_API_KEY` is a placeholder in this checkout.
+- Known deep-ocean contrast issue was fixed in the theme registry (2.80:1 -> 4.12:1).
