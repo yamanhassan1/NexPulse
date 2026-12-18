@@ -1,4 +1,8 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { io, type Socket } from "socket.io-client";
+import { getTerminalBaseUrl } from "../constants/config";
+import { getActiveSessionId } from "../services/apiClient";
+import { parseProjectEvent, type ProjectEvent } from "../utils/projectEvents";
 import { listProjects } from "../services/projectService";
 import type { ActivityEvent, Project } from "../types/api";
 
@@ -33,6 +37,9 @@ interface WorkspaceContextValue {
   recentFiles: RecentFileEntry[];
   activity: ActivityEvent[];
   fileDrafts: Record<string, FileDraftEntry>;
+  /** Latest cross-client workspace event and a monotonically increasing version. */
+  projectEvent: ProjectEvent | null;
+  projectEventVersion: number;
   refreshProjects: () => Promise<void>;
   setActiveProject: (project: Project | null) => void;
   recordRecentFile: (entry: Omit<RecentFileEntry, "openedAt">) => void;
@@ -49,6 +56,8 @@ const WorkspaceContext = createContext<WorkspaceContextValue>({
   recentFiles: [],
   activity: [],
   fileDrafts: {},
+  projectEvent: null,
+  projectEventVersion: 0,
   refreshProjects: async () => {},
   setActiveProject: () => {},
   recordRecentFile: () => {},
@@ -65,6 +74,44 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [fileDrafts, setFileDrafts] = useState<Record<string, FileDraftEntry>>({});
+  const [projectEvent, setProjectEvent] = useState<ProjectEvent | null>(null);
+  const [projectEventVersion, setProjectEventVersion] = useState(0);
+
+  // Live workspace synchronization for the active project. Events carry
+  // identifiers only; consumers refresh from authorized gateway endpoints.
+  useEffect(() => {
+    const projectId = activeProject?._id;
+    if (!projectId) return;
+    let cancelled = false;
+    let socket: Socket | null = null;
+
+    void (async () => {
+      const cookieId = await getActiveSessionId();
+      if (cancelled) return;
+      socket = io(getTerminalBaseUrl(), {
+        path: "/socket.io",
+        transports: ["websocket", "polling"],
+        withCredentials: true,
+        extraHeaders: cookieId ? { Cookie: `session=${cookieId}` } : undefined,
+        reconnectionAttempts: 5,
+      });
+      socket.on("connect", () => {
+        socket?.emit("project:subscribe", projectId, () => {});
+      });
+      socket.on("project:event", (payload) => {
+        const event = parseProjectEvent(payload);
+        if (!event || event.projectId !== projectId) return;
+        setProjectEvent(event);
+        setProjectEventVersion((version) => version + 1);
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      socket?.disconnect();
+      socket = null;
+    };
+  }, [activeProject?._id]);
 
   const setFileDraft = useCallback((draft: FileDraftEntry) => {
     const key = `${draft.projectId}:${draft.fileId}`;
@@ -138,6 +185,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       recentFiles,
       activity,
       fileDrafts,
+      projectEvent,
+      projectEventVersion,
       refreshProjects,
       setActiveProject,
       recordRecentFile,
@@ -153,6 +202,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       recentFiles,
       activity,
       fileDrafts,
+      projectEvent,
+      projectEventVersion,
       refreshProjects,
       recordRecentFile,
       recordActivity,

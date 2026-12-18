@@ -312,7 +312,7 @@ export const BUILT_IN_THEMES = [
     panel: "#1e2127",
     border: "#262d3a",
     fg: "#c0caf5",
-    muted: "#565c64",
+    muted: "#6e7681",
     dim: "#3b4261",
     accent: "#7dcfff",
     selection: "#2a2d3e",

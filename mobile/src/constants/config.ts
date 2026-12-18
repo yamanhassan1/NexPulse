@@ -1,11 +1,23 @@
 import { Platform } from "react-native";
 import { getStoredGatewayUrl } from "../services/secureSession";
+import {
+  isCleartextUrl,
+  normalizeApiUrl,
+  resolveApiUrl,
+} from "../utils/apiUrl";
 
-const DEFAULT_DEV_API_URL =
-  Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://localhost:8000";
+const CONFIGURED_API_URL = process.env.EXPO_PUBLIC_API_URL || "";
+const IS_DEV_BUILD = __DEV__;
 
-let runtimeApiUrl =
-  (process.env.EXPO_PUBLIC_API_URL || DEFAULT_DEV_API_URL).replace(/\/$/, "");
+const resolveRuntimeUrl = (stored?: string | null): string =>
+  resolveApiUrl({
+    configured: CONFIGURED_API_URL,
+    stored,
+    platform: Platform.OS,
+    isDev: IS_DEV_BUILD,
+  }).url || "";
+
+let runtimeApiUrl = resolveRuntimeUrl();
 
 export const FIREBASE_WEB_API_KEY =
   process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "";
@@ -43,24 +55,41 @@ export const googleNativeRedirectUri = (clientId: string): string | null => {
   return `com.googleusercontent.apps.${guid}:/oauthredirect`;
 };
 
+/**
+ * Google sign-in readiness. Android Credential Manager only needs the Web
+ * OAuth client ID (the server client ID); iOS/web still need their own
+ * platform client for the expo-auth-session flow.
+ */
 export const isGoogleAuthConfigured = (): boolean =>
-  Boolean(getGoogleOAuthClientId());
+  Platform.OS === "android"
+    ? Boolean(GOOGLE_WEB_CLIENT_ID)
+    : Boolean(getGoogleOAuthClientId());
 
+/** Restores a saved gateway override (SecureStore) for this build. */
 export const hydrateApiBaseUrl = async (): Promise<string> => {
   const override = await getStoredGatewayUrl();
-  if (override?.trim()) {
-    runtimeApiUrl = override.trim().replace(/\/$/, "");
-  }
+  runtimeApiUrl = resolveRuntimeUrl(override);
   return runtimeApiUrl;
 };
 
 export const getApiBaseUrl = (): string => runtimeApiUrl;
 
-export const setRuntimeApiBaseUrl = (url: string): void => {
-  runtimeApiUrl = url.trim().replace(/\/$/, "") || DEFAULT_DEV_API_URL;
+export const isApiBaseUrlConfigured = (): boolean => Boolean(runtimeApiUrl);
+
+/**
+ * Applies a gateway URL at runtime. Returns false when the value is invalid or
+ * is cleartext in a production build, in which case nothing is changed.
+ */
+export const setRuntimeApiBaseUrl = (url: string): boolean => {
+  const cleaned = normalizeApiUrl(url);
+  if (!cleaned) return false;
+  if (!IS_DEV_BUILD && isCleartextUrl(cleaned)) return false;
+  runtimeApiUrl = cleaned;
+  return true;
 };
 
 export const getTerminalBaseUrl = (): string => {
-  const override = process.env.EXPO_PUBLIC_TERMINAL_URL?.trim();
-  return (override || runtimeApiUrl).replace(/\/$/, "");
+  const override = normalizeApiUrl(process.env.EXPO_PUBLIC_TERMINAL_URL);
+  if (override && (IS_DEV_BUILD || !isCleartextUrl(override))) return override;
+  return runtimeApiUrl;
 };

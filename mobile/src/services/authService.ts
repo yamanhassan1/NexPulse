@@ -1,5 +1,6 @@
 import { FIREBASE_WEB_API_KEY } from "../constants/config";
 import type { User } from "../types/api";
+import { mapFirebaseError } from "../utils/firebaseErrors";
 import { apiRequest, setActiveSessionId } from "./apiClient";
 
 const IDENTITY_TOOLKIT = "https://identitytoolkit.googleapis.com/v1";
@@ -25,27 +26,6 @@ export interface SignUpResult {
   verificationSent: boolean;
   email: string;
 }
-
-const mapFirebaseError = (code: string): string => {
-  switch (code) {
-    case "INVALID_LOGIN_CREDENTIALS":
-    case "INVALID_PASSWORD":
-    case "EMAIL_NOT_FOUND":
-      return "Incorrect email or password.";
-    case "EMAIL_EXISTS":
-      return "An account with this email already exists.";
-    case "WEAK_PASSWORD":
-      return "Password must be at least 8 characters.";
-    case "TOO_MANY_ATTEMPTS_TRY_LATER":
-      return "Too many attempts. Please try again later.";
-    case "USER_DISABLED":
-      return "This account has been disabled.";
-    case "EMAIL_NOT_VERIFIED":
-      return "Verify your email address before signing in. Check your inbox for the verification link.";
-    default:
-      return code ? `Authentication failed (${code}).` : "Authentication failed.";
-  }
-};
 
 const callFirebaseRest = async <T>(
   endpoint: string,
@@ -147,6 +127,27 @@ export const resendVerificationEmail = async (
 };
 
 /**
+ * Exchanges a Google ID token for a Firebase ID token through Identity
+ * Toolkit's `signInWithIdp`. Used by both the browser and Credential Manager
+ * Google flows.
+ */
+export const exchangeGoogleIdTokenForFirebase = async (
+  googleIdToken: string,
+  requestUri = "http://localhost",
+): Promise<string> => {
+  const fb = await callFirebaseRest<FirebaseAuthResponse>("accounts:signInWithIdp", {
+    postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
+    requestUri,
+    returnSecureToken: true,
+  });
+  return fb.idToken;
+};
+
+/** Exchanges a Firebase ID token for the gateway session cookie + user. */
+export const establishGatewaySession = (firebaseIdToken: string): Promise<User> =>
+  establishSession(firebaseIdToken);
+
+/**
  * Exchanges a Google ID token (obtained with expo-auth-session) for a Firebase
  * ID token, then for a gateway session. The backend remains the only place that
  * issues sessions, so mobile never bypasses server-side auth.
@@ -154,14 +155,10 @@ export const resendVerificationEmail = async (
 export const signInWithGoogleIdToken = async (
   googleIdToken: string,
   requestUri: string,
-): Promise<User> => {
-  const fb = await callFirebaseRest<FirebaseAuthResponse>("accounts:signInWithIdp", {
-    postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
-    requestUri,
-    returnSecureToken: true,
-  });
-  return establishSession(fb.idToken);
-};
+): Promise<User> =>
+  establishGatewaySession(
+    await exchangeGoogleIdTokenForFirebase(googleIdToken, requestUri),
+  );
 
 export const sendPasswordReset = async (email: string): Promise<void> => {
   await callFirebaseRest("accounts:sendOobCode", {

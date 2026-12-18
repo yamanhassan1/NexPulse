@@ -42,6 +42,11 @@ import {
 } from "./terminalGovernance.js";
 import { createTerminalSessionTimers } from "./sessionTimers.js";
 import { createSessionRegistry } from "./sessionRegistry.js";
+import {
+  PROJECT_EVENTS_CHANNEL,
+  parseProjectEvent,
+  projectRoom,
+} from "./projectEvents.js";
 
 const port = process.env.PORT || 8005;
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -198,9 +203,21 @@ const io = new Server(httpServer, {
   },
 });
 
+// Cross-client workspace events: backend services publish project changes to
+// Redis and this hub fans them out to clients subscribed to that project.
+const projectEventSubscriber = redis.duplicate();
+projectEventSubscriber.on("error", () => {});
+projectEventSubscriber.on("message", (channel, message) => {
+  if (channel !== PROJECT_EVENTS_CHANNEL) return;
+  const event = parseProjectEvent(message);
+  if (event) io.to(projectRoom(event.projectId)).emit("project:event", event);
+});
+void projectEventSubscriber
+  .subscribe(PROJECT_EVENTS_CHANNEL)
+  .catch((error) => console.warn(`[terminal-events] subscribe failed: ${error.message}`));
+
 const sessions = createSessionRegistry();
-const initializingSockets = new Set();
-const closingSockets = new WeakSet();
+const initializingSockets = new Set();const closingSockets = new WeakSet();
 const terminalMetrics = {
   sessionCreated: 0,
   sessionTerminated: 0,
@@ -396,6 +413,39 @@ const workspaceManager = createWorkspaceSyncManager({
 
 io.on("connection", (socket) => {
   console.log(`terminal connected ${socket.id} (user=${socket.userId})`);
+
+  // Workspace synchronization subscription. Project access is re-checked
+  // against the project service; a socket only receives its own projects.
+  socket.on("project:subscribe", async (projectId, acknowledge) => {
+    const id = String(projectId || "");
+    if (!isValidObjectId(id) || !isValidObjectId(socket.userId)) {
+      acknowledge?.({ subscribed: false, reason: "invalid" });
+      return;
+    }
+    try {
+      const response = await fetch(
+        `${process.env.PROJECT_SERVICE_URL || "http://localhost:8002"}/${id}`,
+        {
+          headers: {
+            "x-user-id": String(socket.userId),
+            ...internalHeaders(),
+          },
+        },
+      );
+      if (!response.ok) {
+        acknowledge?.({ subscribed: false, reason: "forbidden" });
+        return;
+      }
+      socket.join(projectRoom(id));
+      acknowledge?.({ subscribed: true });
+    } catch {
+      acknowledge?.({ subscribed: false, reason: "unavailable" });
+    }
+  });
+
+  socket.on("project:unsubscribe", (projectId) => {
+    socket.leave(projectRoom(String(projectId || "")));
+  });
 
   socket.on("terminal:resume", async (acknowledge) => {
     const session = sessions.get(socket.id);
@@ -643,12 +693,24 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("terminal:write", (data) => {
+  socket.on("terminal:write", (payload) => {
     const session = sessions.get(socket.id);
+    // Accept the raw string contract and the { data } envelope some clients send.
+    const data =
+      typeof payload === "string"
+        ? payload
+        : typeof payload?.data === "string"
+          ? payload.data
+          : null;
+    if (process.env.NODE_ENV !== "production") {
+      console.log(
+        `[terminal-write] socket=${socket.id} session=${session ? "yes" : "no"} bytes=${data ? data.length : "invalid"}`,
+      );
+    }
     if (!session || session.terminating) return;
     // xterm paste and keyboard input are small; reject oversized frames before
     // they reach the PTY or keep a single client from monopolizing the service.
-    if (typeof data !== "string" || data.length > 64 * 1024) return;
+    if (!data || data.length > 64 * 1024) return;
     touchSession(session);
     session.ptyProcess.write(data);
   });
@@ -662,7 +724,10 @@ io.on("connection", (socket) => {
     session.ptyProcess.resize(normalizeCols(nextCols), normalizeRows(nextRows));
   });
 
-  socket.on("terminal:close", (acknowledge) => {
+  socket.on("terminal:close", (arg1, arg2) => {
+    // Clients may send a payload object (sessionId) instead of an ack callback.
+    const acknowledge =
+      typeof arg1 === "function" ? arg1 : typeof arg2 === "function" ? arg2 : null;
     closingSockets.add(socket);
     const session = sessions.get(socket.id);
     if (session) {
@@ -759,6 +824,12 @@ setupGracefulShutdown({
       await redis.del(INSTANCE_KEY).catch(() => {});
     }
     await workspaceManager.close();
+    try {
+      await projectEventSubscriber.unsubscribe(PROJECT_EVENTS_CHANNEL);
+    } catch {
+      /* best effort */
+    }
+    projectEventSubscriber.disconnect();
     await Promise.allSettled([disconnectDb(), closeRedis()]);
   },
 });

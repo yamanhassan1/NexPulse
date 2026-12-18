@@ -5,7 +5,6 @@ import * as Google from "expo-auth-session/providers/google";
 import { makeRedirectUri } from "expo-auth-session";
 import * as WebBrowser from "expo-web-browser";
 import {
-  GOOGLE_ANDROID_CLIENT_ID,
   GOOGLE_IOS_CLIENT_ID,
   GOOGLE_WEB_CLIENT_ID,
   getGoogleOAuthClientId,
@@ -13,6 +12,11 @@ import {
   isGoogleAuthConfigured,
 } from "../constants/config";
 import { useTheme } from "../contexts/ThemeContext";
+import { signInWithGoogleCredential } from "../services/googleAuth";
+import {
+  GoogleSignInError,
+  googleSignInErrorMessage,
+} from "../services/googleAuthCore";
 import { signInWithGoogleIdToken } from "../services/authService";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { User } from "../types/api";
@@ -47,7 +51,7 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
 
 const CONFIG_ERROR = Platform.select({
   android:
-    "Google sign-in needs an Android OAuth client. In Firebase, add your signing SHA-1 to the Android app for package com.nexpulse.app, then set EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID.",
+    "Google sign-in needs the Web OAuth client ID. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and rebuild the app.",
   ios: "Google sign-in needs an iOS OAuth client for bundle id com.nexpulse.app, then set EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID.",
   default: "Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID for Google sign-in.",
 });
@@ -57,13 +61,73 @@ interface Props {
   onError: (message: string) => void;
 }
 
-function GoogleAuthButtonInner({ onAuthenticated, onError }: Props) {
+interface ButtonProps {
+  busy: boolean;
+  muted?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}
+
+function GoogleButton({ busy, muted = false, disabled = false, onPress }: ButtonProps) {
   const { palette } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel="Continue with Google"
+      style={[
+        styles.button,
+        {
+          borderColor: palette.border,
+          backgroundColor: palette.surface,
+          opacity: busy ? 0.6 : 1,
+        },
+      ]}
+    >
+      <GoogleIcon size={ICON_SIZES.md} />
+      <Text style={[TYPOGRAPHY.bodyMedium, { color: muted ? palette.textMuted : palette.text }]}>
+        {busy ? "Connecting to Google..." : "Continue with Google"}
+      </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Android: Credential Manager (Google Identity Services) returns a Google ID
+ * token, which the existing Firebase + gateway exchange turns into a session.
+ */
+function GoogleAuthButtonCredentialManager({ onAuthenticated, onError }: Props) {
+  const [busy, setBusy] = useState(false);
+
+  const handlePress = async () => {
+    if (busy) return;
+    onError("");
+    setBusy(true);
+    try {
+      const user = await signInWithGoogleCredential();
+      onAuthenticated(user);
+    } catch (error) {
+      // Cancelling the account sheet is not an error the user needs to see.
+      if (!(error instanceof GoogleSignInError && error.code === "cancelled")) {
+        onError(googleSignInErrorMessage(error));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <GoogleButton busy={busy} disabled={busy} onPress={() => void handlePress()} />;
+}
+
+/**
+ * iOS and web: the existing expo-auth-session flow, unchanged.
+ */
+function GoogleAuthButtonAuthSession({ onAuthenticated, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const clientId = getGoogleOAuthClientId();
   const nativeRedirectUri = Platform.select({
     ios: googleNativeRedirectUri(GOOGLE_IOS_CLIENT_ID) || undefined,
-    android: googleNativeRedirectUri(GOOGLE_ANDROID_CLIENT_ID) || undefined,
     default: undefined,
   });
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest(
@@ -71,7 +135,6 @@ function GoogleAuthButtonInner({ onAuthenticated, onError }: Props) {
       clientId,
       webClientId: GOOGLE_WEB_CLIENT_ID || undefined,
       iosClientId: GOOGLE_IOS_CLIENT_ID || undefined,
-      androidClientId: GOOGLE_ANDROID_CLIENT_ID || undefined,
     },
     nativeRedirectUri ? { native: nativeRedirectUri } : {},
   );
@@ -129,57 +192,29 @@ function GoogleAuthButtonInner({ onAuthenticated, onError }: Props) {
   };
 
   return (
-    <Pressable
-      onPress={() => void start()}
+    <GoogleButton
+      busy={busy}
       disabled={busy || !request}
-      accessibilityRole="button"
-      accessibilityLabel="Continue with Google"
-      style={[
-        styles.button,
-        {
-          borderColor: palette.border,
-          backgroundColor: palette.surface,
-          opacity: busy ? 0.6 : 1,
-        },
-      ]}
-    >
-      <GoogleIcon size={ICON_SIZES.md} />
-      <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
-        {busy ? "Connecting to Google..." : "Continue with Google"}
-      </Text>
-    </Pressable>
+      onPress={() => void start()}
+    />
   );
 }
 
 /**
- * Renders Google sign-in only when an OAuth client ID exists for the running
- * platform. Without one the native Google provider throws, so a press reports
- * the missing configuration instead of crashing the sign-in screen.
+ * Renders Google sign-in only when the running platform has a client ID.
+ * Android uses Credential Manager; iOS and web keep expo-auth-session.
  */
-export function GoogleAuthButton({ onAuthenticated, onError }: Props) {
-  const { palette } = useTheme();
-
+export function GoogleAuthButton(props: Props) {
   if (!isGoogleAuthConfigured()) {
     return (
-      <Pressable
-        onPress={() => onError(CONFIG_ERROR)}
-        accessibilityRole="button"
-        accessibilityLabel="Continue with Google"
-        style={[
-          styles.button,
-          { borderColor: palette.border, backgroundColor: palette.surface },
-        ]}
-      >
-        <GoogleIcon size={ICON_SIZES.md} />
-        <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.textMuted }]}>
-          Continue with Google
-        </Text>
-      </Pressable>
+      <GoogleButton muted busy={false} onPress={() => props.onError(CONFIG_ERROR)} />
     );
   }
 
-  return (
-    <GoogleAuthButtonInner onAuthenticated={onAuthenticated} onError={onError} />
+  return Platform.OS === "android" ? (
+    <GoogleAuthButtonCredentialManager {...props} />
+  ) : (
+    <GoogleAuthButtonAuthSession {...props} />
   );
 }
 

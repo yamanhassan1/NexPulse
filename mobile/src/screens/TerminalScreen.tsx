@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +14,8 @@ import { io, Socket } from "socket.io-client";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Icon, type IconName } from "../components/icons";
+import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
+import { BottomWorkspaceNavigation } from "../components/BottomWorkspaceNavigation";
 import { getTerminalBaseUrl } from "../constants/config";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -26,6 +26,11 @@ import { stripAnsi } from "../utils/codeUtils";
 type ConnectionState = "connecting" | "ready" | "exited" | "disconnected" | "error";
 
 const MAX_OUTPUT_CHARS = 32_000;
+
+/** Development-only connection diagnostics; never logs cookies or tokens. */
+const diag = (...args: unknown[]) => {
+  if (__DEV__) console.log("[terminal]", ...args);
+};
 
 interface Props {
   projectId?: string;
@@ -40,6 +45,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
   const route = useRoute<any>();
   const targetProjectId = projectId || route.params?.projectId || activeProject?._id || "";
   const targetProjectName = projectName || route.params?.projectName || activeProject?.name || "Workspace";
+  const sessionIndex = Math.max(1, Number(route.params?.sessionIndex) || 1);
   const handleGoBack = onBack || (navigation.canGoBack() ? () => navigation.goBack() : undefined);
 
   const [status, setStatus] = useState<ConnectionState>("connecting");
@@ -49,6 +55,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
 
   const socketRef = useRef<Socket | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -74,6 +81,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
 
     const cookieId = await getActiveSessionId();
     const baseUrl = getTerminalBaseUrl();
+    diag("connecting", baseUrl || "<no-url>", "session", cookieId ? "present" : "missing");
     const socket = io(baseUrl, {
       path: "/socket.io",
       transports: ["websocket", "polling"],
@@ -84,10 +92,12 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
     socketRef.current = socket;
 
     socket.on("connect", () => {
+      diag("connected", socket.id);
       socket.emit("terminal:init", { projectId: targetProjectId, cols: 80, rows: 24 });
     });
 
     socket.on("terminal:ready", (payload: { sessionId?: string }) => {
+      diag("terminal ready", payload?.sessionId ? "session" : "no-session-id");
       setSessionId(payload?.sessionId || null);
       setStatus("ready");
       recordActivity({
@@ -101,10 +111,12 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
 
     socket.on("terminal:data", (payload: { data?: string } | string) => {
       const data = typeof payload === "string" ? payload : payload?.data || "";
+      diag("data", data.length);
       appendOutput(data);
     });
 
     socket.on("terminal:error", (payload: { message?: string }) => {
+      diag("terminal error", payload?.message || "unknown");
       setStatus("error");
       setErrorMsg(payload?.message || "Terminal error.");
     });
@@ -121,11 +133,13 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
     });
 
     socket.on("connect_error", (err) => {
+      diag("connect_error", err.message || "unknown");
       setStatus("error");
       setErrorMsg(err.message || "Could not connect to terminal service.");
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", (reason) => {
+      diag("disconnected", reason);
       setStatus((curr) => (curr === "error" || curr === "exited" ? curr : "disconnected"));
     });
   }, [targetProjectId, targetProjectName, appendOutput, recordActivity]);
@@ -142,8 +156,9 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
   }, [connectTerminal]);
 
   const writeRaw = useCallback((data: string) => {
+    diag("write", status, data.length);
     if (!socketRef.current || status !== "ready") return;
-    socketRef.current.emit("terminal:write", { data });
+    socketRef.current.emit("terminal:write", data);
   }, [status]);
 
   const handleSendCommand = useCallback(() => {
@@ -204,10 +219,23 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
       <ScreenHeader
         title="Terminal"
-        subtitle={`${targetProjectName} • ${status}`}
+        subtitle={`${targetProjectName} • ${status}${sessionIndex > 1 ? ` • T${sessionIndex}` : ""}`}
         onBack={handleGoBack}
         right={
           <>
+            <Pressable
+              onPress={() =>
+                navigation.push("Terminal", {
+                  projectId: targetProjectId,
+                  projectName: targetProjectName,
+                  sessionIndex: sessionIndex + 1,
+                })
+              }
+              accessibilityLabel="New terminal session"
+              hitSlop={8}
+            >
+              <Icon name="plus" size={ICON_SIZES.md} color={palette.text} />
+            </Pressable>
             <View style={[styles.statusDot, { backgroundColor: badgeColor }]} />
             {status === "ready" ? (
               <Pressable
@@ -237,24 +265,43 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <KeyboardAwareComposer>
         <ScrollView
           ref={scrollRef}
           style={[styles.outputBox, { backgroundColor: palette.codeBg }]}
           contentContainerStyle={styles.outputContent}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          onScroll={(event) => {
+            const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+            setAtBottom(
+              contentOffset.y + layoutMeasurement.height >= contentSize.height - 24,
+            );
+          }}
+          scrollEventThrottle={16}
         >
           <Text selectable style={[TYPOGRAPHY.mono, { color: palette.codeText }]}>
             {output || (status === "connecting" ? "Starting isolated workspace container...\n" : "Ready.\n")}
           </Text>
         </ScrollView>
 
+        {!atBottom ? (
+          <Pressable
+            onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            accessibilityLabel="Scroll to bottom"
+            style={[
+              styles.scrollBottom,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <Icon name="arrowDown" size={ICON_SIZES.sm} color={palette.text} />
+          </Pressable>
+        ) : null}
+
         <View style={[styles.quickBar, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}>
           {([
             { label: "Ctrl+C", onPress: () => writeRaw("\x03") },
+            { label: "Ctrl+D", onPress: () => writeRaw("\x04") },
+            { label: "Esc", onPress: () => writeRaw("\x1b") },
             { label: "Tab", onPress: () => writeRaw("\t") },
             { icon: "arrowUp", onPress: handleHistoryUp },
             { icon: "arrowDown", onPress: handleHistoryDown },
@@ -304,7 +351,26 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
             />
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareComposer>
+
+      <BottomWorkspaceNavigation
+        active="terminal"
+        onSelect={(panel) => {
+          if (panel === "files") {
+            navigation.navigate("FileExplorer", {
+              projectId: targetProjectId,
+              projectName: targetProjectName,
+            });
+          } else if (panel === "editor") {
+            handleGoBack?.();
+          } else if (panel === "ai") {
+            navigation.navigate("MainTabs", {
+              screen: "AITab",
+              params: { projectId: targetProjectId, projectName: targetProjectName },
+            });
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -363,6 +429,17 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: RADIUS.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scrollBottom: {
+    position: "absolute",
+    right: SPACING.lg,
+    bottom: 104,
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },

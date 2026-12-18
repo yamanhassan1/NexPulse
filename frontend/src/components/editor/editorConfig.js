@@ -36,6 +36,10 @@ export const setActiveEditorGetter = (getter) => {
   activeEditorGetter = getter
 }
 
+/** Returns the live Monaco editor instance for the active tab, if mounted. */
+export const getActiveEditor = () =>
+  typeof activeEditorGetter === "function" ? activeEditorGetter() : null
+
 export const setMonacoModelDisposer = (disposer) => {
   monacoModelDisposer = disposer
 }

@@ -433,11 +433,11 @@ html[data-theme="deep-ocean"] {
   --color-line-strong: #262d3a;
   --color-line-dark: #262d3a;
   --color-graphite: #c0caf5;
-  --color-muted: #565c64;
-  --color-subtle: #565c64;
-  --color-faint: #565c64;
+  --color-muted: #6e7681;
+  --color-subtle: #6e7681;
+  --color-faint: #6e7681;
   --color-mist: #c0caf5;
-  --color-mist-muted: #565c64;
+  --color-mist-muted: #6e7681;
   --color-ink-950: #0d1117;
   --color-ink-900: #161b22;
   --color-ink-850: #1e2127;

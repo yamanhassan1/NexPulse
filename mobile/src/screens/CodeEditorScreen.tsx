@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -17,7 +18,8 @@ import { useNavigation, useRoute } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "../components/ScreenHeader";
-import { Icon } from "../components/icons";
+import { Icon, type IconName } from "../components/icons";
+import { BottomWorkspaceNavigation } from "../components/BottomWorkspaceNavigation";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { ApiError } from "../services/apiClient";
@@ -26,10 +28,19 @@ import {
   clampEditorFontSize,
   PREF_KEYS,
   readEditorFontSize,
+  readJsonPreference,
   writeJsonPreference,
 } from "../services/preferences";
 import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { detectLanguage } from "../utils/codeUtils";
+import { fileIconForName } from "../utils/fileIcon";
+import { remoteChangeAction } from "../utils/projectEvents";
+import {
+  DEFAULT_EDITOR_PREFERENCES,
+  normalizeEditorPreferences,
+  TAB_SIZE_OPTIONS,
+  type EditorPreferences,
+} from "../utils/editorPreferences";
 import {
   analyzeDiagnostics,
   applySmartEdit,
@@ -61,6 +72,7 @@ export function CodeEditorScreen(props: Props) {
   const {
     fileDrafts,
     recentFiles,
+    projectEventVersion,
     setFileDraft,
     clearFileDraft,
     recordRecentFile,
@@ -80,7 +92,17 @@ export function CodeEditorScreen(props: Props) {
     ((id: string) =>
       navigation.navigate("MainTabs", {
         screen: "AITab",
-        params: { projectId, projectName, activeFileId: id },
+        params: {
+          projectId,
+          projectName,
+          activeFileId: id,
+          // Selection-aware AI actions: the assistant receives the active
+          // file, its content and the current selection/cursor.
+          filePath,
+          fileContent: content,
+          selection: selection.end > selection.start ? selection : undefined,
+          cursorOffset: selection.end,
+        },
       }));
 
   const [content, setContent] = useState("");
@@ -101,8 +123,11 @@ export function CodeEditorScreen(props: Props) {
   const [gotoOpen, setGotoOpen] = useState(false);
   const [gotoInput, setGotoInput] = useState("");
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [diagnosticIndex, setDiagnosticIndex] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [fontSize, setFontSize] = useState(13);
+  const [editorPrefs, setEditorPrefs] = useState<EditorPreferences>(DEFAULT_EDITOR_PREFERENCES);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const lineHeight = useMemo(() => Math.round(fontSize * 1.55), [fontSize]);
 
@@ -112,6 +137,8 @@ export function CodeEditorScreen(props: Props) {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
+  const insertedRef = useRef(false);
+  const lineJumpRef = useRef(false);
 
   const isDirty = content !== savedContent;
 
@@ -161,6 +188,40 @@ export function CodeEditorScreen(props: Props) {
         undoRef.current = [];
         redoRef.current = [];
         syncUndoState();
+
+        // Insert code handed over by the AI assistant exactly once per screen.
+        const insertText = route.params?.insertText;
+        if (
+          !insertedRef.current &&
+          typeof insertText === "string" &&
+          insertText &&
+          route.params?.fileId === fileId
+        ) {
+          insertedRef.current = true;
+          const baseText =
+            existingDraft && existingDraft.content !== existingDraft.savedContent
+              ? existingDraft.content
+              : serverText;
+          const offset = Math.max(
+            0,
+            Math.min(baseText.length, Number(route.params?.insertOffset) || 0),
+          );
+          const next = baseText.slice(0, offset) + insertText + baseText.slice(offset);
+          const cursor = offset + insertText.length;
+          setContent(next);
+          setSelection({ start: cursor, end: cursor });
+        }
+        // Open at a specific line from project search results.
+        const initialLine = Number(route.params?.initialLine);
+        if (!lineJumpRef.current && Number.isFinite(initialLine) && initialLine > 1) {
+          lineJumpRef.current = true;
+          const jumpBase =
+            existingDraft && existingDraft.content !== existingDraft.savedContent
+              ? existingDraft.content
+              : serverText;
+          const offset = getOffsetForLine(jumpBase, Math.floor(initialLine));
+          setSelection({ start: offset, end: offset });
+        }
         recordRecentFile({ fileId, projectId, projectName, name: detail.name || fileName, path: detail.path });
       } catch (err) {
         setError((err as Error).message || "Failed to open file.");
@@ -180,10 +241,27 @@ export function CodeEditorScreen(props: Props) {
     void readEditorFontSize().then((value) => {
       if (active) setFontSize(value);
     });
+    void readJsonPreference<unknown>(
+      PREF_KEYS.editorPreferences,
+      DEFAULT_EDITOR_PREFERENCES,
+    ).then((stored) => {
+      if (active) setEditorPrefs(normalizeEditorPreferences(stored));
+    });
     return () => {
       active = false;
     };
   }, []);
+
+  const updateEditorPrefs = useCallback(
+    (patch: Partial<EditorPreferences>) => {
+      setEditorPrefs((current) => {
+        const next = normalizeEditorPreferences({ ...current, ...patch });
+        void writeJsonPreference(PREF_KEYS.editorPreferences, next);
+        return next;
+      });
+    },
+    [],
+  );
 
   const changeFontSize = useCallback(async (delta: number) => {
     setFontSize((current) => {
@@ -212,6 +290,34 @@ export function CodeEditorScreen(props: Props) {
       clearFileDraft(projectId, fileId);
     }
   }, [loading, isDirty, fileId, projectId, fileName, filePath, content, savedContent, revision, language, setFileDraft, clearFileDraft]);
+
+  // Another client changed the project: reload a clean buffer, or warn when
+  // there are unsaved edits. Local drafts are never overwritten.
+  useEffect(() => {
+    if (!projectEventVersion || loading || !fileId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const detail = await getFileContent(fileId, projectId);
+        if (cancelled) return;
+        const action = remoteChangeAction({
+          serverRevision: detail.sourceRevision,
+          localRevision: revision,
+          dirty: isDirty,
+        });
+        if (action === "conflict") {
+          setError("This file changed on another device. Your unsaved edits are preserved.");
+        } else if (action === "reload") {
+          await loadFile();
+        }
+      } catch {
+        /* transient network failures are covered by the next event */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectEventVersion]);
 
   const handleChangeText = useCallback(
     (nextRaw: string) => {
@@ -372,6 +478,29 @@ export function CodeEditorScreen(props: Props) {
     setSelection({ start: cursor, end: cursor });
   }, [content, selection, pushHistory]);
 
+  // Cursor navigation from the coding toolbar; the input keeps focus so the
+  // Android keyboard never closes while moving the caret.
+  const moveCursorHorizontal = useCallback((direction: -1 | 1) => {
+    setSelection((current) => {
+      const position = Math.max(0, Math.min(content.length, current.end + direction));
+      return { start: position, end: position };
+    });
+    inputRef.current?.focus();
+  }, [content.length]);
+
+  const moveCursorVertical = useCallback((direction: -1 | 1) => {
+    setSelection((current) => {
+      const location = getCursorLineCol(content, current.end);
+      const lines = content.split("\n");
+      const targetLine = Math.max(1, Math.min(lines.length, location.line + direction));
+      const lineStart = getOffsetForLine(content, targetLine);
+      const lineEnd = lineStart + lines[targetLine - 1].length;
+      const position = Math.min(lineStart + location.column - 1, lineEnd);
+      return { start: position, end: position };
+    });
+    inputRef.current?.focus();
+  }, [content]);
+
   // Open-file switcher: recent files for this project, with live dirty markers
   // from the shared draft store so switching can never silently drop edits.
   const openProjectFiles = useMemo(
@@ -386,6 +515,46 @@ export function CodeEditorScreen(props: Props) {
     },
     [fileDrafts, projectId],
   );
+
+  const dirtyDrafts = useMemo(
+    () =>
+      Object.values(fileDrafts).filter(
+        (draft) => draft.projectId === projectId && draft.content !== draft.savedContent,
+      ),
+    [fileDrafts, projectId],
+  );
+
+  // Saves every unsaved buffer for this project; keeps drafts that fail
+  // (e.g. a stale revision) instead of silently discarding them.
+  const saveAllDrafts = useCallback(async () => {
+    if (dirtyDrafts.length === 0 || saving) return;
+    setSaving(true);
+    const failures: string[] = [];
+    for (const draft of dirtyDrafts) {
+      try {
+        const updated = await updateFileNode(draft.fileId, {
+          projectId: draft.projectId,
+          content: draft.content,
+          language: draft.language,
+          baseRevision: draft.revision,
+        });
+        clearFileDraft(draft.projectId, draft.fileId);
+        if (draft.fileId === fileId) {
+          setContent(draft.content);
+          setSavedContent(draft.content);
+          setRevision(updated.sourceRevision);
+        }
+      } catch (err) {
+        failures.push(`${draft.fileName}: ${(err as Error).message}`);
+      }
+    }
+    setSaving(false);
+    if (failures.length) {
+      setError(`Some files were not saved. ${failures.join(" ")}`);
+    } else {
+      setFilesOpen(false);
+    }
+  }, [dirtyDrafts, saving, fileId, clearFileDraft]);
 
   // Find matches
   const matchPositions = useMemo(() => {
@@ -445,6 +614,19 @@ export function CodeEditorScreen(props: Props) {
     [content, language],
   );
 
+  const jumpToDiagnostic = useCallback(
+    (direction: -1 | 1) => {
+      if (diagnostics.length === 0) return;
+      setDiagnosticIndex((current) => {
+        const next = (current + direction + diagnostics.length) % diagnostics.length;
+        const offset = getOffsetForLine(content, diagnostics[next].line);
+        setSelection({ start: offset, end: offset });
+        return next;
+      });
+    },
+    [diagnostics, content],
+  );
+
   const autocompleteItems = useMemo(
     () => getAutocompleteSuggestions(content, selection.start, language),
     [content, selection.start, language],
@@ -466,10 +648,11 @@ export function CodeEditorScreen(props: Props) {
     [theme],
   );
 
+  const deferredContent = useDeferredValue(content);
   const tokenizedLines = useMemo(() => {
-    if (content.length > SYNTAX_MAX_CHARS) return null;
-    return tokenizeCode(content, language, 1500);
-  }, [content, language]);
+    if (deferredContent.length > SYNTAX_MAX_CHARS) return null;
+    return tokenizeCode(deferredContent, language, 1500);
+  }, [deferredContent, language]);
 
   const lineCount = useMemo(() => Math.max(1, content.split("\n").length), [content]);
 
@@ -479,6 +662,68 @@ export function CodeEditorScreen(props: Props) {
   );
 
   const canPreview = /\.(html?|css|js)$/i.test(fileName);
+
+  // Shared code surface, rendered either in a horizontal scroller (default) or
+  // wrapped to the viewport (word-wrap preference).
+  const codeCanvas = (
+    <View style={[styles.codeCanvas, editorPrefs.wordWrap && styles.codeCanvasWrap]}>
+      {/* Current line highlight */}
+      {editorPrefs.activeLine ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.activeLineBar,
+            {
+              top: (cursorLoc.line - 1) * lineHeight,
+              height: lineHeight,
+              backgroundColor: theme.editor.activeLine,
+            },
+          ]}
+        />
+      ) : null}
+
+      {/* Syntax-highlighted overlay */}
+      {tokenizedLines ? (
+        <View pointerEvents="none" style={styles.highlightOverlay}>
+          {tokenizedLines.map((lineTokens, lIdx) => (
+            <Text
+              key={lIdx}
+              style={[TYPOGRAPHY.mono, styles.highlightLine, { fontSize, lineHeight }]}
+            >
+              {lineTokens.map((tok, tIdx) => (
+                <Text key={tIdx} style={{ color: tokenColorMap[tok.kind] }}>
+                  {tok.text}
+                </Text>
+              ))}
+              {" "}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      <TextInput
+        ref={inputRef}
+        value={content}
+        onChangeText={handleChangeText}
+        onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
+        selection={selection}
+        multiline
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        textAlignVertical="top"
+        style={[
+          TYPOGRAPHY.mono,
+          styles.codeInput,
+          {
+            fontSize,
+            lineHeight,
+            color: tokenizedLines ? "transparent" : theme.editor.fg,
+          },
+        ]}
+      />
+    </View>
+  );
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
@@ -621,73 +866,25 @@ export function CodeEditorScreen(props: Props) {
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.editorRow}>
-              <Text
-                selectable={false}
-                style={[
-                  TYPOGRAPHY.mono,
-                  styles.gutter,
-                  { color: theme.editor.lineNumber, borderRightColor: palette.border, fontSize, lineHeight },
-                ]}
-              >
-                {lineNumbers}
-              </Text>
-              <ScrollView horizontal style={styles.flex} keyboardShouldPersistTaps="handled">
-                <View style={styles.codeCanvas}>
-                  {/* Current line highlight */}
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.activeLineBar,
-                      {
-                        top: (cursorLoc.line - 1) * lineHeight,
-                        height: lineHeight,
-                        backgroundColor: theme.editor.activeLine,
-                      },
-                    ]}
-                  />
-
-                  {/* Syntax-highlighted overlay */}
-                  {tokenizedLines ? (
-                    <View pointerEvents="none" style={styles.highlightOverlay}>
-                      {tokenizedLines.map((lineTokens, lIdx) => (
-                        <Text
-                          key={lIdx}
-                          style={[TYPOGRAPHY.mono, styles.highlightLine, { fontSize, lineHeight }]}
-                        >
-                          {lineTokens.map((tok, tIdx) => (
-                            <Text key={tIdx} style={{ color: tokenColorMap[tok.kind] }}>
-                              {tok.text}
-                            </Text>
-                          ))}
-                          {" "}
-                        </Text>
-                      ))}
-                    </View>
-                  ) : null}
-
-                  <TextInput
-                    ref={inputRef}
-                    value={content}
-                    onChangeText={handleChangeText}
-                    onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
-                    selection={selection}
-                    multiline
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    spellCheck={false}
-                    textAlignVertical="top"
-                    style={[
-                      TYPOGRAPHY.mono,
-                      styles.codeInput,
-                      {
-                        fontSize,
-                        lineHeight,
-                        color: tokenizedLines ? "transparent" : theme.editor.fg,
-                      },
-                    ]}
-                  />
-                </View>
-              </ScrollView>
+              {editorPrefs.lineNumbers ? (
+                <Text
+                  selectable={false}
+                  style={[
+                    TYPOGRAPHY.mono,
+                    styles.gutter,
+                    { color: theme.editor.lineNumber, borderRightColor: palette.border, fontSize, lineHeight },
+                  ]}
+                >
+                  {lineNumbers}
+                </Text>
+              ) : null}
+              {editorPrefs.wordWrap ? (
+                <View style={styles.flex}>{codeCanvas}</View>
+              ) : (
+                <ScrollView horizontal style={styles.flex} keyboardShouldPersistTaps="handled">
+                  {codeCanvas}
+                </ScrollView>
+              )}
             </View>
           </ScrollView>
         )}
@@ -720,6 +917,21 @@ export function CodeEditorScreen(props: Props) {
           style={[styles.toolbarScroll, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}
           contentContainerStyle={styles.toolbar}
         >
+          {([
+            { icon: "arrowLeft", label: "Move cursor left", onPress: () => moveCursorHorizontal(-1) },
+            { icon: "arrowRight", label: "Move cursor right", onPress: () => moveCursorHorizontal(1) },
+            { icon: "arrowUp", label: "Move cursor up", onPress: () => moveCursorVertical(-1) },
+            { icon: "arrowDown", label: "Move cursor down", onPress: () => moveCursorVertical(1) },
+          ] as { icon: IconName; label: string; onPress: () => void }[]).map((item) => (
+            <Pressable
+              key={item.icon}
+              onPress={item.onPress}
+              accessibilityLabel={item.label}
+              style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
+            >
+              <Icon name={item.icon} size={14} color={palette.text} />
+            </Pressable>
+          ))}
           <Pressable
             onPress={handleUndo}
             disabled={!canUndo}
@@ -767,20 +979,29 @@ export function CodeEditorScreen(props: Props) {
             <Icon name="clipboard" size={14} color={palette.text} />
           </Pressable>
           {[
-            { label: "Tab", value: "  " },
+            { label: "Tab", value: " ".repeat(editorPrefs.tabSize) },
             { label: "( )", value: "()" },
             { label: "{ }", value: "{}" },
             { label: "[ ]", value: "[]" },
             { label: ";", value: ";" },
             { label: ":", value: ":" },
+            { label: ".", value: "." },
+            { label: ",", value: ", " },
             { label: "\"", value: '""' },
             { label: "'", value: "''" },
             { label: "=", value: " = " },
             { label: "=>", value: " => " },
+            { label: "<", value: "<" },
+            { label: ">", value: ">" },
+            { label: "/", value: "/" },
+            { label: "!", value: "!" },
+            { label: "&", value: "&" },
+            { label: "|", value: "|" },
           ].map((item) => (
             <Pressable
               key={item.label}
               onPress={() => insertSnippet(item.value)}
+              accessibilityLabel={`Insert ${item.label}`}
               style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
             >
               <Text style={[TYPOGRAPHY.mono, { color: palette.text, fontSize: 12 }]}>{item.label}</Text>
@@ -832,10 +1053,17 @@ export function CodeEditorScreen(props: Props) {
           >
             <Icon name="search" size={14} color={findOpen ? palette.accent : palette.text} />
           </Pressable>
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            accessibilityLabel="Editor settings"
+            style={[styles.toolKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
+          >
+            <Icon name="settings" size={14} color={palette.text} />
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {matchingBracket ? (
+      {editorPrefs.bracketMatching && matchingBracket ? (
         <View style={[styles.statusStrip, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}>
           <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
             Matched bracket pair at offsets {matchingBracket.open}–{matchingBracket.close}
@@ -843,12 +1071,38 @@ export function CodeEditorScreen(props: Props) {
         </View>
       ) : null}
 
+      {/* Bottom workspace switcher: the web IDE's panels, one at a time. */}
+      <BottomWorkspaceNavigation
+        active="editor"
+        onSelect={(panel) => {
+          if (panel === "files") {
+            navigation.navigate("FileExplorer", { projectId, projectName });
+          } else if (panel === "terminal") {
+            navigation.navigate("Terminal", { projectId, projectName });
+          } else if (panel === "ai") {
+            onOpenAi(fileId);
+          }
+        }}
+      />
+
       <Modal visible={filesOpen} transparent animationType="slide" onRequestClose={() => setFilesOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setFilesOpen(false)}>
           <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
             <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginBottom: SPACING.sm }]}>
               Open Files
             </Text>
+            {dirtyDrafts.length > 0 ? (
+              <Pressable
+                onPress={() => void saveAllDrafts()}
+                disabled={saving}
+                accessibilityLabel="Save all unsaved files"
+                style={[styles.replaceBtn, { backgroundColor: palette.accentMuted, borderColor: palette.accent, alignSelf: "flex-start", marginBottom: SPACING.sm }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>
+                  {saving ? "Saving…" : `Save all (${dirtyDrafts.length})`}
+                </Text>
+              </Pressable>
+            ) : null}
             {openProjectFiles.length === 0 ? (
               <Text style={[TYPOGRAPHY.body, { color: palette.textMuted }]}>
                 No recently opened files in this project yet.
@@ -880,7 +1134,7 @@ export function CodeEditorScreen(props: Props) {
                       ]}
                     >
                       <Icon
-                        name="fileText"
+                        name={fileIconForName(entry.name)}
                         size={ICON_SIZES.sm}
                         color={active ? palette.accent : palette.textMuted}
                       />
@@ -932,9 +1186,29 @@ export function CodeEditorScreen(props: Props) {
       <Modal visible={diagnosticsOpen} transparent animationType="slide" onRequestClose={() => setDiagnosticsOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setDiagnosticsOpen(false)}>
           <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
-            <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginBottom: SPACING.sm }]}>
-              Diagnostics ({diagnostics.length})
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>
+                {diagnostics.length > 0
+                  ? `Diagnostics (${Math.min(diagnosticIndex, diagnostics.length - 1) + 1}/${diagnostics.length})`
+                  : "Diagnostics (0)"}
+              </Text>
+              <View style={styles.diagNav}>
+                <Pressable
+                  onPress={() => jumpToDiagnostic(-1)}
+                  accessibilityLabel="Previous diagnostic"
+                  hitSlop={8}
+                >
+                  <Icon name="chevronUp" size={ICON_SIZES.md} color={palette.text} />
+                </Pressable>
+                <Pressable
+                  onPress={() => jumpToDiagnostic(1)}
+                  accessibilityLabel="Next diagnostic"
+                  hitSlop={8}
+                >
+                  <Icon name="chevronDown" size={ICON_SIZES.md} color={palette.text} />
+                </Pressable>
+              </View>
+            </View>
             <ScrollView style={{ maxHeight: 280 }}>
               {diagnostics.map((d) => (
                 <Pressable
@@ -960,6 +1234,58 @@ export function CodeEditorScreen(props: Props) {
           </View>
         </Pressable>
       </Modal>
+
+      <Modal visible={settingsOpen} transparent animationType="slide" onRequestClose={() => setSettingsOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setSettingsOpen(false)}>
+          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
+            <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Editor Settings</Text>
+            <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+              Preferences are stored on this device and applied to every file.
+            </Text>
+            {([
+              { key: "lineNumbers", label: "Line numbers" },
+              { key: "activeLine", label: "Highlight active line" },
+              { key: "bracketMatching", label: "Bracket matching" },
+              { key: "wordWrap", label: "Word wrap" },
+            ] as { key: "lineNumbers" | "activeLine" | "bracketMatching" | "wordWrap"; label: string }[]).map((row) => (
+              <View key={row.key} style={styles.settingsRow}>
+                <Text style={[TYPOGRAPHY.body, { color: palette.text, flex: 1 }]}>{row.label}</Text>
+                <Switch
+                  value={editorPrefs[row.key]}
+                  onValueChange={(value) => updateEditorPrefs({ [row.key]: value })}
+                  trackColor={{ false: palette.border, true: palette.accent }}
+                  thumbColor={palette.bgElevated}
+                />
+              </View>
+            ))}
+            <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle, marginTop: SPACING.xs }]}>
+              Tab size
+            </Text>
+            <View style={styles.settingsRow}>
+              {TAB_SIZE_OPTIONS.map((size) => {
+                const active = editorPrefs.tabSize === size;
+                return (
+                  <Pressable
+                    key={size}
+                    onPress={() => updateEditorPrefs({ tabSize: size })}
+                    style={[
+                      styles.toolKey,
+                      {
+                        backgroundColor: active ? palette.accentMuted : palette.surface,
+                        borderColor: active ? palette.accent : palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[TYPOGRAPHY.caption, { color: active ? palette.accent : palette.text }]}>
+                      {size} spaces
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -978,8 +1304,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 38,
+    height: 38,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     alignItems: "center",
@@ -1046,6 +1372,10 @@ const styles = StyleSheet.create({
     minWidth: 360,
     minHeight: 400,
   },
+  codeCanvasWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
   activeLineBar: {
     position: "absolute",
     left: 0,
@@ -1098,10 +1428,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   toolKey: {
+    minWidth: 38,
+    minHeight: 38,
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   statusStrip: {
     paddingHorizontal: SPACING.md,
@@ -1145,4 +1479,12 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   dirtyDot: { width: 7, height: 7, borderRadius: 4 },
+  diagNav: { flexDirection: "row", alignItems: "center", gap: SPACING.md },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  settingsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    paddingVertical: 4,
+  },
 });

@@ -147,6 +147,26 @@ export function ProjectWorkspaceScreen() {
                     projectName: project?.name || "Project",
                   }),
               },
+              {
+                title: "Source Control",
+                subtitle: "Git status, commits & branches",
+                icon: "gitCompare" as const,
+                onPress: () =>
+                  navigation.navigate("SourceControl", {
+                    projectId,
+                    projectName: project?.name || "Project",
+                  }),
+              },
+              {
+                title: "Search",
+                subtitle: "Find text across the project",
+                icon: "search" as const,
+                onPress: () =>
+                  navigation.navigate("ProjectSearch", {
+                    projectId,
+                    projectName: project?.name || "Project",
+                  }),
+              },
             ].map((tool) => (
               <Pressable
                 key={tool.title}

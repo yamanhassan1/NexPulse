@@ -2,6 +2,8 @@ import { memo, lazy, useCallback, useEffect, useMemo, useState, Suspense } from 
 import { AnimatePresence } from "motion/react"
 import { useDispatch, useSelector } from "react-redux"
 import ActivityBar from "./ActivityBar"
+import SourceControlPanel from "./SourceControlPanel"
+import SearchPanel from "./SearchPanel"
 import EditorHeader from "./EditorHeader"
 import EditorTabs from "./EditorTabs"
 import EditorWelcome from "./EditorWelcome"
@@ -25,7 +27,8 @@ import { flattenTree } from "../../utils/fileTree"
 import { languageOf } from "../../utils/highlight"
 import { canFormat, formatCode } from "../../utils/formatCode"
 import { loadSettings, saveSettings } from "../../utils/editorSettings"
-import { runEditorCommand } from "./editorConfig"
+import { getActiveEditor, runEditorCommand } from "./editorConfig"
+import { useProjectEvents } from "../../hooks/useProjectEvents"
 
 const fetchTree = async (projectId) => {
   const data = await getTree(projectId)
@@ -37,12 +40,15 @@ function ProjectView({ projectId }) {
   const { pushToast } = useToast()
   const currentProject = useSelector((state) => state.project.currentProject)
   const projectName = currentProject?.name ?? ""
+  const projectEvents = useProjectEvents(projectId)
 
   const [showExplorer, setShowExplorer] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 640,
   )
   const [showAiChat, setShowAiChat] = useState(false)
   const [showTerminal, setShowTerminal] = useState(false)
+  const [showSourceControl, setShowSourceControl] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
   const [aiProposalApplying, setAiProposalApplying] = useState(false)
   const [terminalHeight, setTerminalHeightState] = useState(260)
   const [terminalMaximized, setTerminalMaximized] = useState(false)
@@ -145,6 +151,15 @@ function ProjectView({ projectId }) {
       return null
     }
   }, [projectId])
+
+  // Another client changed this project: refresh the tree so Web and Mobile
+  // stay in sync. Open buffers keep their own revision checks on save.
+  useEffect(() => {
+    if (projectEvents.version === 0) return undefined
+    // Deferred so the refresh's state updates happen outside the effect body.
+    const timer = setTimeout(() => void loadTree(), 0)
+    return () => clearTimeout(timer)
+  }, [projectEvents.version, loadTree])
 
   const handleAiProjectChange = useCallback(
     async (result) => {
@@ -428,8 +443,24 @@ function ProjectView({ projectId }) {
     [editor, pushToast, rowByPath, rows],
   )
 
-  const copyToClipboard = useCallback(
-    (node) => {
+  const handleOpenSearchResult = useCallback(
+    (match) => {
+      handleOpenPath(match.path)
+      const editor = getActiveEditor()
+      const line = Number(match.line) || 1
+      const column = Number(match.column) || 1
+      if (editor?.revealLineInCenter) {
+        setTimeout(() => {
+          editor.revealLineInCenter(line)
+          editor.setPosition({ lineNumber: line, column })
+          editor.focus()
+        }, 250)
+      }
+    },
+    [handleOpenPath],
+  )
+
+  const copyToClipboard = useCallback(    (node) => {
       if (!node) return
       setClipboard({ mode: "copy", id: node._id, name: node.name })
       pushToast(`“${node.name}” ready to paste.`, { variant: "info" })
@@ -515,10 +546,20 @@ function ProjectView({ projectId }) {
           setShowAiChat={setShowAiChat}
           showTerminal={showTerminal}
           setShowTerminal={setShowTerminal}
+          showSourceControl={showSourceControl}
+          setShowSourceControl={setShowSourceControl}
+          showSearch={showSearch}
+          setShowSearch={setShowSearch}
         />
 
+        {showSourceControl ? (
+          <SourceControlPanel projectId={projectId} />
+        ) : showSearch ? (
+          <SearchPanel projectId={projectId} onOpenResult={handleOpenSearchResult} />
+        ) : null}
+
         <AnimatePresence initial={false}>
-          {showExplorer && (
+          {!showSourceControl && !showSearch && showExplorer && (
             <Explorer
               key="explorer"
               projectId={projectId}

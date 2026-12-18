@@ -13,8 +13,10 @@ import { PreviewScreen } from "../screens/PreviewScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { ProjectsScreen } from "../screens/ProjectsScreen";
 import { ProjectWorkspaceScreen } from "../screens/ProjectWorkspaceScreen";
+import { ProjectSearchScreen } from "../screens/ProjectSearchScreen";
 import { SignInScreen } from "../screens/SignInScreen";
 import { SplashScreen } from "../screens/SplashScreen";
+import { SourceControlScreen } from "../screens/SourceControlScreen";
 import { TerminalScreen } from "../screens/TerminalScreen";
 import { Icon, type IconName } from "../components/icons";
 import { FONTS } from "../theme/tokens";
@@ -93,6 +95,8 @@ export function AppNavigator() {
             <Stack.Screen name="ProjectWorkspace" component={ProjectWorkspaceScreen} />
             <Stack.Screen name="FileExplorer" component={FileExplorerScreen} />
             <Stack.Screen name="CodeEditor" component={CodeEditorScreen} />
+            <Stack.Screen name="ProjectSearch" component={ProjectSearchScreen} />
+            <Stack.Screen name="SourceControl" component={SourceControlScreen} />
             <Stack.Screen name="Preview" component={PreviewScreen} />
             <Stack.Screen name="Terminal" component={TerminalScreen} />
           </>

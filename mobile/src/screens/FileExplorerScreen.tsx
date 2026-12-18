@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import * as DocumentPicker from "expo-document-picker";
+import * as Clipboard from "expo-clipboard";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { useTheme } from "../contexts/ThemeContext";
@@ -34,7 +35,9 @@ import { ScreenHeader } from "../components/ScreenHeader";
 import { EmptyState } from "../components/EmptyState";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TemplatePickerModal } from "../components/TemplatePickerModal";
+import { BottomWorkspaceNavigation } from "../components/BottomWorkspaceNavigation";
 import { Icon } from "../components/icons";
+import { fileIconForName } from "../utils/fileIcon";
 import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { FileNode } from "../types/api";
 
@@ -65,7 +68,7 @@ const collectFolderIds = (node: FileNode): Set<string> => {
 
 export function FileExplorerScreen() {
   const { palette } = useTheme();
-  const { recordActivity, recordRecentFile } = useWorkspace();
+  const { recordActivity, recordRecentFile, fileDrafts, recentFiles, projectEventVersion } = useWorkspace();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const projectId: string = route.params.projectId;
@@ -109,6 +112,11 @@ export function FileExplorerScreen() {
     void loadTree();
   }, [loadTree]);
 
+  // Another client (Web/Mobile) changed this project: refresh the tree.
+  useEffect(() => {
+    if (projectEventVersion > 0) void loadTree();
+  }, [projectEventVersion, loadTree]);
+
   const rootFolder = useMemo(
     () => tree.find((n) => n.type === "folder") ?? tree[0] ?? null,
     [tree],
@@ -143,6 +151,16 @@ export function FileExplorerScreen() {
       (node) => node.type === "folder" && !excluded.has(node._id),
     );
   }, [rootFolder, transfer]);
+
+  const unsavedFileIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const draft of Object.values(fileDrafts)) {
+      if (draft.content !== draft.savedContent) ids.add(draft.fileId);
+    }
+    return ids;
+  }, [fileDrafts]);
+
+  const currentFileId = recentFiles[0]?.fileId;
 
   const existingFolders = useMemo(
     () =>
@@ -520,11 +538,15 @@ export function FileExplorerScreen() {
                 }}
                 style={[
                   styles.row,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor:
+                      item._id === currentFileId ? palette.accent : palette.border,
+                  },
                 ]}
               >
                 <Icon
-                  name={isFolder ? "folder" : "fileText"}
+                  name={isFolder ? "folder" : fileIconForName(item.name)}
                   size={ICON_SIZES.md}
                   color={isFolder ? palette.accent : palette.textMuted}
                 />
@@ -538,6 +560,12 @@ export function FileExplorerScreen() {
                     </Text>
                   ) : null}
                 </View>
+                {unsavedFileIds.has(item._id) ? (
+                  <View
+                    accessibilityLabel="Unsaved changes"
+                    style={[styles.dirtyDot, { backgroundColor: palette.warning }]}
+                  />
+                ) : null}
                 <Pressable
                   onPress={() => {
                     setInputName(item.name);
@@ -657,6 +685,20 @@ export function FileExplorerScreen() {
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Rename</Text>
             </Pressable>
             <Pressable
+              onPress={() => {
+                if (!actionNode) return;
+                const relativePath =
+                  (actionNode as FileNode & { relPath?: string }).relPath ||
+                  actionNode.name;
+                void Clipboard.setStringAsync(relativePath);
+                setActionNode(null);
+              }}
+              style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
+            >
+              <Icon name="copy" size={ICON_SIZES.md} color={palette.textMuted} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>Copy path</Text>
+            </Pressable>
+            <Pressable
               onPress={() => actionNode && handleDelete(actionNode)}
               style={[styles.menuRow, { borderColor: palette.border, backgroundColor: palette.surface }]}
             >
@@ -760,6 +802,22 @@ export function FileExplorerScreen() {
           void loadTree();
         }}
       />
+
+      <BottomWorkspaceNavigation
+        active="files"
+        onSelect={(panel) => {
+          if (panel === "editor") {
+            navigation.goBack();
+          } else if (panel === "terminal") {
+            navigation.navigate("Terminal", { projectId, projectName });
+          } else if (panel === "ai") {
+            navigation.navigate("MainTabs", {
+              screen: "AITab",
+              params: { projectId, projectName },
+            });
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -787,6 +845,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   list: { padding: SPACING.lg, paddingTop: SPACING.sm, gap: SPACING.sm },
+  dirtyDot: { width: 7, height: 7, borderRadius: 4 },
   row: {
     borderWidth: 1,
     borderRadius: RADIUS.md,

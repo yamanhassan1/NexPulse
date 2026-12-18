@@ -3,9 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -18,6 +16,7 @@ import { useNavigation, useRoute, type RouteProp } from "@react-navigation/nativ
 import { SafeAreaView } from "react-native-safe-area-context";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
 import { Icon } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -83,6 +82,22 @@ const MODE_HINTS: Record<AiMode, string> = {
   build: "Describe the changes you want to make...",
   agent: "Give the agent a task to investigate and complete...",
 };
+
+// Contextual actions for the selection/file already attached to the request.
+// They fill the composer (never auto-send) so the user reviews the prompt.
+const QUICK_ACTIONS: {
+  id: string;
+  label: string;
+  mode: AiMode;
+  prompt: (subject: string) => string;
+}[] = [
+  { id: "explain", label: "Explain", mode: "ask", prompt: (subject) => `Explain ${subject}.` },
+  { id: "refactor", label: "Refactor", mode: "build", prompt: (subject) => `Refactor ${subject} for clarity without changing behavior.` },
+  { id: "fix", label: "Fix", mode: "build", prompt: (subject) => `Find and fix bugs in ${subject}.` },
+  { id: "tests", label: "Tests", mode: "build", prompt: (subject) => `Generate tests for ${subject}.` },
+  { id: "docs", label: "Docs", mode: "build", prompt: (subject) => `Add documentation to ${subject}.` },
+  { id: "optimize", label: "Optimize", mode: "build", prompt: (subject) => `Optimize ${subject} for performance and readability.` },
+];
 
 const STATUS_META: Record<
   AiProposalStatus,
@@ -153,7 +168,11 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     refreshProjects,
     recordActivity,
   } = useWorkspace();
-  const navigation = useNavigation<{ canGoBack: () => boolean; goBack: () => void }>();
+  const navigation = useNavigation<{
+    canGoBack: () => boolean;
+    goBack: () => void;
+    navigate: (name: string, params?: object) => void;
+  }>();
   const route = useRoute<RouteProp<Record<string, AiRouteParams>, string>>();
 
   const targetProjectId =
@@ -179,6 +198,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [contextAttached, setContextAttached] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
@@ -206,6 +226,12 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   const contextFilePath =
     route.params?.filePath || activeDraft?.filePath || "";
   const contextContent = activeDraft?.content ?? route.params?.fileContent;
+
+  const contextLabel = useMemo(() => {
+    if (route.params?.selection) return "the selected code";
+    if (contextFilePath) return contextFilePath;
+    return "the current code";
+  }, [route.params?.selection, contextFilePath]);
   const editorContext = useMemo<EditorContextPayload | null>(
     () =>
       buildEditorContext({
@@ -531,7 +557,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         message: trimmed,
         mode,
         model: selectedModel || undefined,
-        editorContext,
+        editorContext: contextAttached ? editorContext : undefined,
         onStart: (data) => {
           const nextConversationId =
             typeof data.conversationId === "string" ? data.conversationId : "";
@@ -674,6 +700,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
       mode,
       selectedModel,
       editorContext,
+      contextAttached,
       recordActivity,
       pushActivity,
     ],
@@ -700,6 +727,31 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1500);
   }, []);
+
+  // Sends generated code to the active editor as an unsaved draft; the user
+  // still decides whether to save it.
+  const handleInsertIntoEditor = useCallback(
+    (code: string) => {
+      if (!targetProjectId || !targetFileId) return;
+      navigation.navigate("CodeEditor", {
+        projectId: targetProjectId,
+        projectName: targetProjectName,
+        fileId: targetFileId,
+        fileName: contextFilePath?.split("/").pop() || "Untitled",
+        filePath: contextFilePath,
+        insertText: code,
+        insertOffset: route.params?.cursorOffset ?? 0,
+      });
+    },
+    [
+      targetProjectId,
+      targetProjectName,
+      targetFileId,
+      contextFilePath,
+      navigation,
+      route.params?.cursorOffset,
+    ],
+  );
 
   const selectModel = useCallback(
     async (modelId: string) => {
@@ -1157,11 +1209,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         ) : null}
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
-      >
+      <KeyboardAwareComposer keyboardVerticalOffset={12}>
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={palette.accent} />
@@ -1202,6 +1250,9 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                       ]}
                     >
                       {isUser ? "You" : item.model || "NexPulse AI"}
+                      {item.createdAt
+                        ? ` · ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                        : ""}
                     </Text>
                     {!isUser && item.content ? (
                       <Pressable onPress={() => void handleCopy(item.content, String(index))} hitSlop={8}>
@@ -1240,6 +1291,16 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                                 {copiedKey === copyKey ? "Copied" : "Copy"}
                               </Text>
                             </Pressable>
+                            {targetFileId ? (
+                              <Pressable
+                                onPress={() => handleInsertIntoEditor(segment.value)}
+                                style={styles.copyBtn}
+                                accessibilityLabel="Insert code into editor"
+                              >
+                                <Icon name="enter" size={13} color={palette.accent} />
+                                <Text style={[TYPOGRAPHY.micro, { color: palette.accent }]}>Insert</Text>
+                              </Pressable>
+                            ) : null}
                           </View>
                           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                             <Text selectable style={[TYPOGRAPHY.mono, { color: palette.codeText, padding: SPACING.md }]}>
@@ -1321,6 +1382,74 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           </View>
         ) : null}
 
+        {editorContext ? (
+          <View
+            style={[
+              styles.contextRow,
+              { backgroundColor: palette.bgElevated, borderTopColor: palette.border },
+            ]}
+          >            <Pressable
+              onPress={() => setContextAttached((value) => !value)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: contextAttached }}
+              accessibilityLabel="Toggle editor context"
+              style={[
+                styles.contextChip,
+                {
+                  borderColor: contextAttached ? palette.accent : palette.border,
+                  backgroundColor: contextAttached ? palette.accentMuted : palette.surface,
+                },
+              ]}
+            >
+              <Icon
+                name="fileText"
+                size={12}
+                color={contextAttached ? palette.accent : palette.textSubtle}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  TYPOGRAPHY.micro,
+                  { color: contextAttached ? palette.accent : palette.textSubtle, maxWidth: 200 },
+                ]}
+              >
+                {contextFilePath || "Editor context"}
+                {contextAttached ? " attached" : " off"}
+              </Text>
+              <Icon
+                name={contextAttached ? "close" : "plus"}
+                size={12}
+                color={contextAttached ? palette.accent : palette.textSubtle}
+              />
+            </Pressable>
+            <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle, flex: 1 }]}>
+              {targetProjectName}
+            </Text>
+          </View>
+        ) : null}
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="always"
+          style={[styles.quickActions, { borderTopColor: palette.border, backgroundColor: palette.bgElevated }]}
+          contentContainerStyle={styles.quickActionsContent}
+        >
+          {QUICK_ACTIONS.map((action) => (
+            <Pressable
+              key={action.id}
+              onPress={() => {
+                setManualMode(action.mode);
+                setInput(action.prompt(contextLabel));
+              }}
+              accessibilityLabel={`AI action: ${action.label}`}
+              style={[styles.quickAction, { borderColor: palette.border, backgroundColor: palette.surface }]}
+            >
+              <Text style={[TYPOGRAPHY.micro, { color: palette.textMuted }]}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
         <View style={[styles.composer, { borderTopColor: palette.border, backgroundColor: palette.bgElevated }]}>
           <TextInput
             value={input}
@@ -1361,7 +1490,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             </Pressable>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareComposer>
 
       <Modal visible={modelModalOpen} transparent animationType="slide" onRequestClose={() => setModelModalOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setModelModalOpen(false)}>
@@ -1736,6 +1865,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  contextRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  contextChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    maxWidth: "78%",
+  },
+  quickActions: { borderTopWidth: StyleSheet.hairlineWidth },
+  quickActionsContent: {
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 6,
+  },
+  quickAction: {
+    borderWidth: 1,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 4,
   },
   input: {
     flex: 1,

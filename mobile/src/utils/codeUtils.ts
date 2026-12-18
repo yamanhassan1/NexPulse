@@ -5,7 +5,9 @@ export interface ContentSegment {
 }
 
 export function detectLanguage(fileName: string, explicit?: string): string {
-  if (explicit) return explicit;
+  // A stored generic "plaintext" must not hide a recognizable extension
+  // (e.g. index.html opened as plaintext and lost HTML highlighting).
+  if (explicit && explicit !== "plaintext") return explicit;
   const ext = fileName.split(".").pop()?.toLowerCase() || "";
   const map: Record<string, string> = {
     ts: "typescript",

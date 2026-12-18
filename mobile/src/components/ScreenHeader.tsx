@@ -59,7 +59,12 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   left: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACING.sm },
-  backBtn: { padding: SPACING.xs, marginLeft: -SPACING.xs },
+  backBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   titles: { flex: 1 },
   right: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
 });

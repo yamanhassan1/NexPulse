@@ -56,7 +56,10 @@ export function SignInScreen() {
       setError("Gateway URL must start with http:// or https://");
       return;
     }
-    setRuntimeApiBaseUrl(cleaned);
+    if (!setRuntimeApiBaseUrl(cleaned)) {
+      setError("This build only accepts an https:// gateway URL.");
+      return;
+    }
     await setStoredGatewayUrl(cleaned);
     setShowServerConfig(false);
     setNotice(`Gateway set to ${cleaned}`);
@@ -149,7 +152,7 @@ export function SignInScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -342,7 +345,7 @@ export function SignInScreen() {
           >
             <Icon name="server" size={ICON_SIZES.sm} color={palette.textSubtle} />
             <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
-              Gateway: {getApiBaseUrl()}
+              Gateway: {getApiBaseUrl() || "not configured"}
             </Text>
           </Pressable>
 

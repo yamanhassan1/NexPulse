@@ -21,6 +21,7 @@ export const PREF_KEYS = {
   themeFavorites: "nexpulse.theme.favorites",
   themeRecents: "nexpulse.theme.recents",
   editorFontSize: "nexpulse.editor.font-size",
+  editorPreferences: "nexpulse.editor.preferences",
   aiDefaultMode: "nexpulse.ai.default-mode",
   aiDefaultModel: "nexpulse.ai.default-model",
   modelFavorites: "nexpulse.ai.model-favorites",

@@ -121,6 +121,11 @@ app.use(
   protect,
   (req, res) => {
     const target = new URL(terminalService);
+    // The gateway has already validated the client origin. The internal
+    // terminal service only allows frontend origins, so forward the request
+    // as a non-browser client instead of letting it reject the mobile app's
+    // gateway origin.
+    const { origin: _origin, ...forwardedHeaders } = req.headers;
     const proxyReq = http.request(
       {
         hostname: target.hostname,
@@ -128,7 +133,7 @@ app.use(
         path: req.originalUrl,
         method: req.method,
         headers: {
-          ...req.headers,
+          ...forwardedHeaders,
           host: target.host,
           "x-request-id": req.requestId,
           "x-user-id": String(req.user._id),
@@ -182,6 +187,8 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 // Authenticate and proxy WebSocket upgrades for /socket.io to the terminal service.
 server.on("upgrade", async (req, socket, head) => {
+  // A client that resets the connection must never crash the gateway.
+  socket.on("error", () => {});
   if (!req.url?.startsWith("/socket.io")) {
     socket.destroy();
     return;
@@ -214,7 +221,18 @@ server.on("upgrade", async (req, socket, head) => {
 
   try {
     const origin = (req.headers.origin || "").replace(/\/$/, "");
-    if (origin && !allowedOrigins.includes(origin)) {
+    // Native mobile clients (Socket.IO on Android/iOS) set Origin to the
+    // gateway URL they connect to. A same-origin upgrade is safe to accept:
+    // browsers cannot forge Origin, and cross-site pages still send their own.
+    let sameOrigin = false;
+    if (origin) {
+      try {
+        sameOrigin = new URL(origin).host === req.headers.host;
+      } catch {
+        sameOrigin = false;
+      }
+    }
+    if (origin && !allowedOrigins.includes(origin) && !sameOrigin) {
       rejectUpgrade(403, "origin_not_allowed");
       return;
     }
@@ -268,13 +286,15 @@ server.on("upgrade", async (req, socket, head) => {
 
     if (socket.destroyed) return;
     const target = new URL(terminalService);
+    // Same rationale as the polling proxy: the gateway owns origin checks.
+    const { origin: _origin, ...forwardedHeaders } = req.headers;
     const proxyReq = http.request({
       hostname: target.hostname,
       port: Number(target.port) || 80,
       path: req.url,
       method: "GET",
       headers: {
-        ...req.headers,
+        ...forwardedHeaders,
         host: target.host,
         "x-request-id": requestId,
         "x-user-id": String(parsed._id),
@@ -282,7 +302,18 @@ server.on("upgrade", async (req, socket, head) => {
       },
     });
 
+    if (process.env.NODE_ENV !== "production") {
+      console.log(
+        `[socket.io-proxy] requestId=${requestId} origin=${origin ? "validated" : "none"} session=valid upstream=${target.host}`,
+      );
+    }
+
     proxyReq.on("upgrade", (proxyRes, proxySocket, proxyHead) => {
+      if (process.env.NODE_ENV !== "production") {
+        console.log(
+          `[socket.io-proxy] requestId=${requestId} upstream_status=${proxyRes.statusCode || 101}`,
+        );
+      }
       const statusLine = `HTTP/1.1 ${proxyRes.statusCode || 101} ${proxyRes.statusMessage || "Switching Protocols"}\r\n`;
       const rawHeaders = Object.entries(proxyRes.headers)
         .flatMap(([k, v]) => (Array.isArray(v) ? v.map((item) => `${k}: ${item}`) : [`${k}: ${v}`]))
@@ -297,6 +328,11 @@ server.on("upgrade", async (req, socket, head) => {
     });
 
     proxyReq.on("response", (proxyRes) => {
+      if (process.env.NODE_ENV !== "production") {
+        console.log(
+          `[socket.io-proxy] requestId=${requestId} upstream_status=${proxyRes.statusCode || 502} (no upgrade)`,
+        );
+      }
       const statusLine = `HTTP/1.1 ${proxyRes.statusCode || 502} ${proxyRes.statusMessage || "Bad Gateway"}\r\n`;
       const rawHeaders = Object.entries(proxyRes.headers)
         .flatMap(([key, value]) =>

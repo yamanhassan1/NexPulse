@@ -73,6 +73,13 @@ export const apiRequest = async <T>(
   } = options;
 
   const baseUrl = getApiBaseUrl();
+  if (!baseUrl) {
+    throw new ApiError(
+      "NexPulse API URL is not configured for this build. Set EXPO_PUBLIC_API_URL to an https:// gateway URL.",
+      0,
+      "CONFIG_ERROR",
+    );
+  }
   const sessionId = await getActiveSessionId();
 
   const controller = new AbortController();

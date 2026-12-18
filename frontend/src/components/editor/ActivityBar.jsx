@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Bot, Files, SquareTerminal } from "lucide-react"
+import { Bot, Files, GitBranch, Search, SquareTerminal } from "lucide-react"
 import { motion, AnimatePresence } from "motion/react"
 
 function ActivityIcon({ icon: Icon, label, active, onClick }) {
@@ -71,6 +71,10 @@ const ActivityBar = ({
   setShowAiChat,
   showTerminal,
   setShowTerminal,
+  showSourceControl,
+  setShowSourceControl,
+  showSearch,
+  setShowSearch,
 }) => {
   return (
     <div className="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-line bg-panel py-3 transition-colors duration-200 dark:border-line-dark dark:bg-ink-900">
@@ -79,6 +83,18 @@ const ActivityBar = ({
         label="Explorer"
         active={showExplorer}
         onClick={() => setShowExplorer((v) => !v)}
+      />
+      <ActivityIcon
+        icon={GitBranch}
+        label="Source Control"
+        active={showSourceControl}
+        onClick={() => setShowSourceControl((v) => !v)}
+      />
+      <ActivityIcon
+        icon={Search}
+        label="Search"
+        active={showSearch}
+        onClick={() => setShowSearch((v) => !v)}
       />
       <ActivityIcon
         icon={Bot}

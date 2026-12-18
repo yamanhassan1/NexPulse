@@ -88,12 +88,34 @@ npm run ios        # iOS Simulator (macOS)
 
 ## Networking: Emulator vs. Physical Device
 
-Remember that `localhost` on a phone refers to the phone itself, not your development machine.
+Remember that `localhost` on a phone refers to the phone itself, not your development machine. URL resolution lives in `src/utils/apiUrl.ts` and `src/constants/config.ts`.
 
-- **Android Emulator**: Uses `http://10.0.2.2:8000` automatically by default.
-- **iOS Simulator**: Uses `http://localhost:8000` automatically by default.
-- **Physical Android Device (USB)**: Run `adb reverse tcp:8000 tcp:8000` and set the Gateway URL in **Profile → Gateway & Security** (or `.env`) to `http://localhost:8000`.
-- **Physical Device (Wi-Fi LAN)**: Set `EXPO_PUBLIC_API_URL=http://<YOUR_LAN_IP>:8000` in `mobile/.env` or update it live in **Profile → Gateway & Security**.
+| Environment | Gateway URL | Notes |
+| --- | --- | --- |
+| Android emulator (dev) | `http://10.0.2.2:8000` | Automatic default in development builds |
+| iOS simulator (dev) | `http://localhost:8000` | Automatic default in development builds |
+| Physical Android over USB (dev) | `http://127.0.0.1:8000` | Run `adb reverse tcp:8000 tcp:8000` first, then set it in **Profile → Gateway & Security** (or the sign-in gateway field) |
+| Physical device over Wi-Fi (dev) | `http://<PC_LAN_IP>:8000` | Configure it in the app (no source edit); allow ports 8000 and 8081 through the Windows firewall |
+| Staging / production | `https://<gateway-host>` | HTTPS only — release builds refuse cleartext URLs |
+
+- The gateway listens on all interfaces (`:8000`), so LAN devices can reach it.
+- Runtime gateway settings are stored in SecureStore. A stored override takes precedence over `EXPO_PUBLIC_API_URL`.
+- The terminal Socket.IO client follows the same gateway base URL (the gateway proxies `/socket.io` to the terminal service), so no separate host is normally needed.
+- **Debug APK** = development (cleartext HTTP allowed by `android/app/src/debug/AndroidManifest.xml` only).
+- **Release APK** = HTTPS staging/production (no cleartext exception). Never put a development `http://` URL in a release build.
+
+## Design System
+
+The mobile UI is driven by the same palette as the web app (`src/theme/themes.ts` mirrors the web registry) plus shared tokens in `src/theme/tokens.ts`:
+
+- **Typography:** Inter for UI text, JetBrains Mono for code and terminals; `TYPOGRAPHY` defines the hierarchy (28 px display titles → 11 px meta).
+- **Spacing / radius:** `SPACING` (4–32 dp) and `RADIUS` (6/8/12/16/pill) keep padding and corners consistent.
+- **Icons:** one Lucide vocabulary through `src/components/icons.tsx`; never mix icon families.
+- **Touch targets:** interactive controls use `TOUCH_TARGET` (44 dp) or larger hit slops.
+- **Surfaces:** theme `bg`, `surface`, `surfaceSubtle`, `border` and `accent`/`accentMuted` only; no ad-hoc colours outside the registry.
+- **Shared components:** `ScreenHeader`, `BottomWorkspaceNavigation`, `KeyboardAwareComposer`, `EmptyState`, `PrimaryButton`, `NexPulseLogo`.
+- **States:** every screen/report implements loading, empty and error states; status is never conveyed by colour alone (icons/labels accompany it).
+- **Accessibility:** icon-only controls carry `accessibilityLabel`s and roles; the editor and terminal keep native text-editing semantics.
 
 ## Testing
 

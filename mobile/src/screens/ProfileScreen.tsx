@@ -73,7 +73,13 @@ export function ProfileScreen() {
     }
     setSavingUrl(true);
     try {
-      setRuntimeApiBaseUrl(normalized);
+      if (!setRuntimeApiBaseUrl(normalized)) {
+        Alert.alert(
+          "Not allowed",
+          "This build only accepts an https:// gateway URL.",
+        );
+        return;
+      }
       await setStoredGatewayUrl(normalized);
       Alert.alert("Saved", `Gateway URL set to ${normalized}`);
     } finally {

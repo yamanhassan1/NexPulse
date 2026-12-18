@@ -124,6 +124,9 @@ export const ICON_SIZES = {
   xl: 28,
 } as const;
 
+/** Minimum accessible touch target (Android/Material guidance: 48dp). */
+export const TOUCH_TARGET = 44;
+
 export const DURATIONS = {
   fast: 140,
   normal: 220,

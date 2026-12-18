@@ -14,6 +14,8 @@ import {
 import { closeRedis, isRedisReady } from "../../../shared/src/redis/redis.js";
 import router from "./routes/file.route.js";
 import { createObservabilityMiddleware } from "../../../shared/src/http/observability.js";
+import { isValidObjectId } from "../../../shared/src/http/controllerHelpers.js";
+import { publishProjectEvent } from "./utils/projectEvents.js";
 
 const port = process.env.PORT || 8003;
 
@@ -47,6 +49,24 @@ app.get("/ready", (_req, res) => {
 
 // Only the gateway may talk to this service.
 app.use(internalAuth);
+
+// Announce successful mutations so Web/Mobile clients can refresh their
+// workspace state. One cross-cutting hook instead of touching every handler.
+app.use((req, res, next) => {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode < 400) {
+      const candidate =
+        req.body?.projectId ?? req.query?.projectId ?? req.params?.projectId;
+      if (isValidObjectId(candidate)) {
+        publishProjectEvent(candidate, { type: "file:changed" });
+      }
+    }
+    return originalJson(body);
+  };
+  next();
+});
 
 app.use("/", router);
 

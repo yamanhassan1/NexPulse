@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Platform } from "react-native";
 import { hydrateApiBaseUrl } from "../constants/config";
 import { ApiError, setActiveSessionId, setUnauthorizedHandler } from "../services/apiClient";
 import { fetchCurrentUser, logoutSession } from "../services/authService";
@@ -57,6 +58,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await logoutSession();
+    if (Platform.OS === "android") {
+      // Clear Credential Manager state so the next sign-in starts fresh.
+      const { clearGoogleCredentialState } = await import("../services/googleAuth");
+      await clearGoogleCredentialState();
+    }
     setUser(null);
   }, []);
 
