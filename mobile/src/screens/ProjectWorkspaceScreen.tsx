@@ -102,11 +102,16 @@ export function ProjectWorkspaceScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle, marginBottom: SPACING.sm }]}>
-            WORKSPACE TOOLS
+          <Text style={[TYPOGRAPHY.section, { color: palette.textSubtle, marginBottom: SPACING.sm, paddingHorizontal: 2 }]}>
+            WORKSPACE
           </Text>
 
-          <View style={styles.grid}>
+          <View
+            style={[
+              styles.toolList,
+              { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+            ]}
+          >
             {[
               {
                 title: "Files",
@@ -168,25 +173,29 @@ export function ProjectWorkspaceScreen() {
                     projectName: project?.name || "Project",
                   }),
               },
-            ].map((tool) => (
+            ].map((tool, index, arr) => (
               <Pressable
                 key={tool.title}
                 onPress={tool.onPress}
-                style={[
-                  styles.toolCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
+                style={({ pressed }) => [
+                  styles.toolRow,
+                  index < arr.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: palette.separator,
+                  },
+                  { backgroundColor: pressed ? palette.surfacePressed : "transparent" },
                 ]}
               >
-                <View style={[styles.toolIcon, { backgroundColor: palette.accentMuted }]}>
-                  <Icon name={tool.icon} size={ICON_SIZES.lg} color={palette.accent} />
+                <View style={[styles.toolIcon, { backgroundColor: palette.accentSoft }]}>
+                  <Icon name={tool.icon} size={18} color={palette.accent} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>{tool.title}</Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>{tool.title}</Text>
+                  <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
                     {tool.subtitle}
                   </Text>
                 </View>
-                <Icon name="chevronRight" size={ICON_SIZES.md} color={palette.textSubtle} />
+                <Icon name="chevronRight" size={15} color={palette.textSubtle} />
               </Pressable>
             ))}
           </View>
@@ -195,14 +204,19 @@ export function ProjectWorkspaceScreen() {
             <>
               <Text
                 style={[
-                  TYPOGRAPHY.caption,
-                  { color: palette.textSubtle, marginTop: SPACING.xl, marginBottom: SPACING.sm },
+                  TYPOGRAPHY.section,
+                  { color: palette.textSubtle, marginTop: SPACING.xl, marginBottom: SPACING.sm, paddingHorizontal: 2 },
                 ]}
               >
-                RECENT FILES IN THIS PROJECT
+                RECENT FILES
               </Text>
-              <View style={{ gap: SPACING.sm }}>
-                {projectRecent.map((file) => (
+              <View
+                style={[
+                  styles.toolList,
+                  { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+                ]}
+              >
+                {projectRecent.map((file, index) => (
                   <Pressable
                     key={file.fileId}
                     onPress={() =>
@@ -214,16 +228,20 @@ export function ProjectWorkspaceScreen() {
                         filePath: file.path,
                       })
                     }
-                    style={[
+                    style={({ pressed }) => [
                       styles.recentRow,
-                      { backgroundColor: palette.surface, borderColor: palette.border },
+                      index < projectRecent.length - 1 && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: palette.separator,
+                      },
+                      { backgroundColor: pressed ? palette.surfacePressed : "transparent" },
                     ]}
                   >
-                    <Icon name="fileText" size={ICON_SIZES.md} color={palette.accent} />
-                    <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text, flex: 1 }]}>
+                    <Icon name="fileText" size={16} color={palette.textMuted} />
+                    <Text numberOfLines={1} style={[TYPOGRAPHY.monoSm, { color: palette.text, flex: 1 }]}>
                       {file.name}
                     </Text>
-                    <Icon name="chevronRight" size={ICON_SIZES.sm} color={palette.textSubtle} />
+                    <Icon name="chevronRight" size={15} color={palette.textSubtle} />
                   </Pressable>
                 ))}
               </View>
@@ -274,27 +292,31 @@ export function ProjectWorkspaceScreen() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  content: { padding: SPACING.lg },
-  grid: { gap: SPACING.md },
-  toolCard: {
-    borderWidth: 1,
+  content: { padding: SPACING.lg, paddingBottom: SPACING.xxxl },
+  toolList: {
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
+    overflow: "hidden",
+  },
+  toolRow: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 12,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,
   },
   toolIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: RADIUS.md,
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   recentRow: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,

@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet, View } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -19,7 +20,7 @@ import { SplashScreen } from "../screens/SplashScreen";
 import { SourceControlScreen } from "../screens/SourceControlScreen";
 import { TerminalScreen } from "../screens/TerminalScreen";
 import { Icon, type IconName } from "../components/icons";
-import { FONTS } from "../theme/tokens";
+import { FONTS, RADIUS } from "../theme/tokens";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -43,15 +44,41 @@ function MainTabs() {
         tabBarInactiveTintColor: palette.textSubtle,
         tabBarLabelStyle: {
           fontFamily: FONTS.sans.medium,
-          fontSize: 11,
+          fontSize: 10.5,
+          letterSpacing: 0.1,
+          marginTop: 1,
+        },
+        tabBarItemStyle: {
+          paddingTop: 5,
+          paddingBottom: 4,
         },
         tabBarStyle: {
-          backgroundColor: palette.bgElevated,
-          borderTopColor: palette.border,
+          backgroundColor: palette.surfaceSubtle,
+          borderTopColor: palette.separator,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          elevation: 0,
+          height: 60,
         },
-        tabBarIcon: ({ color, size }) => {
+        tabBarIcon: ({ color, focused }) => {
           const name = TAB_ICONS[route.name] ?? "square";
-          return <Icon name={name} size={size} color={color} />;
+          return (
+            <View style={tabStyles.iconSlot}>
+              {focused ? (
+                <View
+                  style={[
+                    tabStyles.activeIndicator,
+                    { backgroundColor: palette.accent },
+                  ]}
+                />
+              ) : null}
+              <Icon
+                name={name}
+                size={20}
+                color={color}
+                strokeWidth={focused ? 2.1 : 1.75}
+              />
+            </View>
+          );
         },
       })}
     >
@@ -63,6 +90,22 @@ function MainTabs() {
     </Tab.Navigator>
   );
 }
+
+const tabStyles = StyleSheet.create({
+  iconSlot: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 36,
+    height: 24,
+  },
+  activeIndicator: {
+    position: "absolute",
+    top: -10,
+    width: 20,
+    height: 2,
+    borderRadius: RADIUS.full,
+  },
+});
 
 export function AppNavigator() {
   const { user, bootstrapped } = useAuth();
@@ -77,16 +120,22 @@ export function AppNavigator() {
     colors: {
       ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
       background: palette.bg,
-      card: palette.bgElevated,
+      card: palette.surfaceSubtle,
       text: palette.text,
-      border: palette.border,
+      border: palette.separator,
       primary: palette.accent,
     },
   };
 
   return (
     <NavigationContainer theme={navTheme}>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Navigator
+        screenOptions={{
+          headerShown: false,
+          animation: "slide_from_right",
+          contentStyle: { backgroundColor: palette.bg },
+        }}
+      >
         {!user ? (
           <Stack.Screen name="SignIn" component={SignInScreen} />
         ) : (

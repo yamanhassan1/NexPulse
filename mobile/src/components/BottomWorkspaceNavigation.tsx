@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../contexts/ThemeContext";
 import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
-import { ICON_SIZES, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { Icon, type IconName } from "./icons";
 
 export type WorkspacePanel = "files" | "editor" | "terminal" | "ai";
@@ -33,8 +33,8 @@ export function BottomWorkspaceNavigation({ active, onSelect }: Props) {
       style={[
         styles.bar,
         {
-          backgroundColor: palette.bgElevated,
-          borderTopColor: palette.border,
+          backgroundColor: palette.surfaceSubtle,
+          borderTopColor: palette.separator,
           // Respect gesture navigation when the keyboard is hidden.
           paddingBottom: keyboardVisible ? SPACING.xs : Math.max(insets.bottom, SPACING.xs),
         },
@@ -49,17 +49,34 @@ export function BottomWorkspaceNavigation({ active, onSelect }: Props) {
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={item.label}
-            style={styles.item}
+            style={({ pressed }) => [
+              styles.item,
+              {
+                backgroundColor: pressed ? palette.surfacePressed : "transparent",
+              },
+            ]}
           >
+            {selected ? (
+              <View
+                style={[
+                  styles.activeBar,
+                  { backgroundColor: palette.accent },
+                ]}
+              />
+            ) : null}
             <Icon
               name={item.icon}
-              size={ICON_SIZES.md}
+              size={18}
+              strokeWidth={selected ? 2.1 : 1.75}
               color={selected ? palette.accent : palette.textSubtle}
             />
             <Text
               style={[
                 TYPOGRAPHY.micro,
-                { color: selected ? palette.accent : palette.textSubtle },
+                {
+                  color: selected ? palette.accent : palette.textSubtle,
+                  fontSize: 10.5,
+                },
               ]}
             >
               {item.label}
@@ -82,6 +99,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 2,
     minHeight: 48,
-    paddingVertical: 4,
+    paddingTop: 6,
+    paddingBottom: 4,
+    position: "relative",
+  },
+  activeBar: {
+    position: "absolute",
+    top: 0,
+    width: 24,
+    height: 2,
+    borderRadius: RADIUS.full,
   },
 });

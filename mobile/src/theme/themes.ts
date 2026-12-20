@@ -557,31 +557,81 @@ export const hexToRgba = (hex: string, alpha: number): string => {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
+/** Blends two hex colours by `amount` (0 = all `a`, 1 = all `b`). */
+const mixHex = (a: string, b: string, amount: number): string => {
+  const ea = expand(a);
+  const eb = expand(b);
+  const mix = (idx: number) => {
+    const va = parseInt(ea.slice(idx, idx + 2), 16);
+    const vb = parseInt(eb.slice(idx, idx + 2), 16);
+    return Math.round(va + (vb - va) * amount)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${mix(0)}${mix(2)}${mix(4)}`;
+};
+
 const secondaryText = (theme: WebThemeDefinition): string =>
   contrastRatio(theme.dim, theme.bg) >= 3 ? theme.dim : theme.muted;
 
 /** Projects a web theme onto the native palette used by every screen. */
 export const toMobileTheme = (theme: WebThemeDefinition): MobileTheme => {
   const isDark = theme.type === "dark";
+  const bgFloating = isDark
+    ? mixHex(theme.panel, "#ffffff", 0.05)
+    : "#ffffff";
+  const surfacePressed = isDark
+    ? mixHex(theme.panel, theme.fg, 0.08)
+    : mixHex(theme.panel, theme.fg, 0.06);
+  const borderStrong = isDark
+    ? mixHex(theme.border, theme.fg, 0.14)
+    : mixHex(theme.border, theme.fg, 0.16);
+  const terminalBg = isDark
+    ? mixHex(theme.sidebar, "#000000", 0.34)
+    : "#161b22";
+  const terminalSurface = isDark
+    ? mixHex(theme.bg, "#000000", 0.22)
+    : "#1f242c";
+  const terminalBorder = isDark
+    ? mixHex(theme.border, "#000000", 0.18)
+    : "#30363d";
+
   const palette: ThemePalette = {
     mode: theme.type,
     bg: theme.bg,
     bgElevated: theme.panel,
+    bgFloating,
     surface: theme.panel,
     surfaceSubtle: theme.sidebar,
+    surfacePressed,
     border: theme.border,
-    borderStrong: theme.border,
+    borderSubtle: hexToRgba(theme.fg, isDark ? 0.1 : 0.08),
+    borderStrong,
+    separator: hexToRgba(theme.fg, isDark ? 0.09 : 0.08),
     text: theme.fg,
     textMuted: theme.muted,
     textSubtle: secondaryText(theme),
+    textDisabled: hexToRgba(theme.fg, 0.38),
     accent: theme.accent,
     accentMuted: hexToRgba(theme.accent, isDark ? 0.16 : 0.1),
+    accentSoft: hexToRgba(theme.accent, isDark ? 0.08 : 0.05),
+    accentHover: isDark
+      ? mixHex(theme.accent, "#ffffff", 0.12)
+      : mixHex(theme.accent, "#000000", 0.12),
+    selection: theme.selection,
     onAccent: readableOn(theme.accent),
     success: isDark ? "#22C55E" : "#16A34A",
     warning: isDark ? "#F59E0B" : "#D97706",
     danger: isDark ? "#EF4444" : "#DC2626",
+    info: isDark ? "#38BDF8" : "#0284C7",
     codeBg: theme.bg,
     codeText: theme.fg,
+    terminalBg,
+    terminalSurface,
+    terminalBorder,
+    terminalText: isDark ? mixHex(theme.fg, "#ffffff", 0.18) : "#e6edf3",
+    terminalMuted: isDark ? mixHex(theme.muted, theme.dim, 0.35) : "#8b949e",
+    overlay: isDark ? "rgba(0, 0, 0, 0.62)" : "rgba(15, 23, 42, 0.42)",
   };
 
   return {

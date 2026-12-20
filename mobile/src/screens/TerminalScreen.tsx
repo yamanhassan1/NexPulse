@@ -272,7 +272,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
       <KeyboardAwareComposer>
         <ScrollView
           ref={scrollRef}
-          style={[styles.outputBox, { backgroundColor: palette.codeBg }]}
+          style={[styles.outputBox, { backgroundColor: palette.terminalBg }]}
           contentContainerStyle={styles.outputContent}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
           onScroll={(event) => {
@@ -283,7 +283,7 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
           }}
           scrollEventThrottle={16}
         >
-          <Text selectable style={[TYPOGRAPHY.mono, { color: palette.codeText }]}>
+          <Text selectable style={[TYPOGRAPHY.monoSm, styles.outputText, { color: palette.terminalText }]}>
             {output || (status === "connecting" ? "Starting isolated workspace container...\n" : "Ready.\n")}
           </Text>
         </ScrollView>
@@ -292,45 +292,66 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
           <Pressable
             onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
             accessibilityLabel="Scroll to bottom"
-            style={[
+            style={({ pressed }) => [
               styles.scrollBottom,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: pressed ? palette.terminalBorder : palette.terminalSurface,
+                borderColor: palette.terminalBorder,
+              },
             ]}
           >
-            <Icon name="arrowDown" size={ICON_SIZES.sm} color={palette.text} />
+            <Icon name="arrowDown" size={ICON_SIZES.sm} color={palette.terminalText} />
           </Pressable>
         ) : null}
 
-        <View style={[styles.quickBar, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="always"
+          style={[
+            styles.quickBarScroll,
+            { backgroundColor: palette.terminalSurface, borderTopColor: palette.terminalBorder },
+          ]}
+          contentContainerStyle={styles.quickBar}
+        >
           {([
             { label: "Ctrl+C", onPress: () => writeRaw("\x03") },
             { label: "Ctrl+D", onPress: () => writeRaw("\x04") },
             { label: "Esc", onPress: () => writeRaw("\x1b") },
             { label: "Tab", onPress: () => writeRaw("\t") },
-            { icon: "arrowUp", onPress: handleHistoryUp },
-            { icon: "arrowDown", onPress: handleHistoryDown },
+            { icon: "arrowUp", label: "Previous command", onPress: handleHistoryUp },
+            { icon: "arrowDown", label: "Next command", onPress: handleHistoryDown },
             { label: "Clear", onPress: () => setOutput("") },
           ] as { label?: string; icon?: IconName; onPress: () => void }[]).map((k) => (
             <Pressable
               key={k.label ?? k.icon}
               onPress={k.onPress}
-              style={[styles.quickKey, { backgroundColor: palette.surface, borderColor: palette.border }]}
+              accessibilityLabel={k.label}
+              style={({ pressed }) => [
+                styles.quickKey,
+                {
+                  backgroundColor: pressed ? palette.terminalBorder : "rgba(255,255,255,0.06)",
+                  borderColor: "rgba(255,255,255,0.10)",
+                },
+              ]}
             >
               {k.icon ? (
-                <Icon name={k.icon} size={ICON_SIZES.sm} color={palette.text} />
+                <Icon name={k.icon} size={13} color={palette.terminalText} />
               ) : (
-                <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>{k.label}</Text>
+                <Text style={[TYPOGRAPHY.monoSm, styles.quickKeyText, { color: palette.terminalText }]}>
+                  {k.label}
+                </Text>
               )}
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
         <View
           style={[
             styles.inputRow,
             {
-              backgroundColor: palette.bgElevated,
-              borderTopColor: palette.border,
+              backgroundColor: palette.terminalSurface,
+              borderTopColor: palette.terminalBorder,
               paddingBottom: keyboardVisible ? SPACING.sm : Math.max(insets.bottom, SPACING.sm),
             },
           ]}
@@ -341,26 +362,33 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
             onChangeText={setCommand}
             onSubmitEditing={handleSendCommand}
             placeholder={status === "ready" ? "Enter command..." : "Terminal disconnected"}
-            placeholderTextColor={palette.textSubtle}
+            placeholderTextColor={palette.terminalMuted}
             editable={status === "ready"}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="send"
-            style={[TYPOGRAPHY.mono, styles.cmdInput, { color: palette.text }]}
+            style={[TYPOGRAPHY.monoSm, styles.cmdInput, { color: palette.terminalText }]}
           />
           <Pressable
             onPress={handleSendCommand}
             disabled={status !== "ready"}
             accessibilityLabel="Run command"
-            style={[
+            style={({ pressed }) => [
               styles.runBtn,
-              { backgroundColor: status === "ready" ? palette.accent : palette.surfaceSubtle },
+              {
+                backgroundColor:
+                  status === "ready"
+                    ? pressed
+                      ? palette.accentHover
+                      : palette.accent
+                    : "rgba(255,255,255,0.08)",
+              },
             ]}
           >
             <Icon
               name="enter"
               size={ICON_SIZES.sm}
-              color={status === "ready" ? palette.onAccent : palette.textSubtle}
+              color={status === "ready" ? palette.onAccent : palette.terminalMuted}
             />
           </Pressable>
         </View>
@@ -412,36 +440,47 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   outputBox: { flex: 1 },
-  outputContent: { padding: SPACING.md },
-  quickBar: {
-    flexDirection: "row",
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
+  outputContent: { padding: SPACING.md, paddingBottom: SPACING.xl },
+  outputText: { lineHeight: 19 },
+  quickBarScroll: {
+    maxHeight: 42,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  quickKey: {
+  quickBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 5,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
+    paddingVertical: 6,
   },
+  quickKey: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    minHeight: 28,
+    minWidth: 32,
+    borderRadius: RADIUS.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quickKeyText: { fontSize: 11, lineHeight: 14 },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   cmdInput: {
     flex: 1,
     minHeight: 38,
+    paddingVertical: 6,
   },
   runBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: RADIUS.full,
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
   },

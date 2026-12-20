@@ -29,7 +29,7 @@ export function BottomSheet({ visible, onClose, title, children, maxHeight = "88
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: palette.overlay }]}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close sheet"
@@ -39,24 +39,28 @@ export function BottomSheet({ visible, onClose, title, children, maxHeight = "88
           style={[
             styles.sheet,
             {
-              backgroundColor: palette.bgElevated,
-              borderColor: palette.border,
+              backgroundColor: palette.bgFloating,
+              borderColor: palette.borderSubtle,
               paddingBottom: Math.max(insets.bottom, SPACING.lg),
               maxHeight,
             },
           ]}
         >
-          <View style={[styles.grabber, { backgroundColor: palette.border }]} />
+          <View style={[styles.grabber, { backgroundColor: palette.borderStrong }]} />
           {title ? (
-            <View style={styles.titleRow}>
+            <View style={[styles.titleRow, { borderBottomColor: palette.separator }]}>
               <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, flex: 1 }]}>
                 {title}
               </Text>
               <Pressable
                 onPress={onClose}
-                hitSlop={12}
+                hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  { backgroundColor: pressed ? palette.surfacePressed : "transparent" },
+                ]}
               >
                 <Icon name="close" size={18} color={palette.textMuted} />
               </Pressable>
@@ -77,27 +81,35 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.55)",
   },
   sheet: {
-    borderTopLeftRadius: RADIUS.xl,
-    borderTopRightRadius: RADIUS.xl,
-    borderTopWidth: 1,
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
     gap: SPACING.sm,
   },
   grabber: {
     alignSelf: "center",
-    width: 36,
-    height: 4,
+    width: 34,
+    height: 3.5,
     borderRadius: RADIUS.full,
-    marginBottom: SPACING.xs,
+    marginBottom: SPACING.xxs,
+    opacity: 0.7,
   },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
-    marginBottom: SPACING.xs,
+    paddingBottom: SPACING.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.full,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

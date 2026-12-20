@@ -20,6 +20,8 @@ import { ScreenHeader } from "../components/ScreenHeader";
 import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
 import { BottomSheet } from "../components/BottomSheet";
 import { AiCodeBlock } from "../components/AiCodeBlock";
+import { AiMarkdown } from "../components/AiMarkdown";
+import { NexPulseMark } from "../components/NexPulseLogo";
 import { Icon, type IconName } from "../components/icons";
 import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
 import { relativeTime } from "../utils/relativeTime";
@@ -211,6 +213,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [composerFocused, setComposerFocused] = useState(false);
   const [contextAttached, setContextAttached] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [modelModalOpen, setModelModalOpen] = useState(false);
@@ -312,7 +315,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         .toLowerCase()
         .includes(needle);
     });
-  }, [models, modelSearch, modelFilter, modelFavorites, modelRecents]);
+  }, [models, modelSearch, modelFilter, providerFilter, modelFavorites, modelRecents]);
 
   const selectedModelLabel = useMemo(
     () => models.find((model) => model.id === selectedModel)?.name || "Default model",
@@ -745,6 +748,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
       selectedModel,
       editorContext,
       contextAttached,
+      scrollToLatest,
       recordActivity,
       pushActivity,
     ],
@@ -1064,10 +1068,41 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               </Pressable>
               {expanded ? (
                 change.diff ? (
-                  <ScrollView horizontal style={styles.diffScroll}>
-                    <Text style={[TYPOGRAPHY.mono, { color: palette.textMuted, fontSize: 10 }]}>
-                      {change.diff}
-                    </Text>
+                  <ScrollView horizontal style={[styles.diffScroll, { borderTopColor: palette.separator, backgroundColor: palette.surfaceSubtle }]}>
+                    <View style={styles.diffBody}>
+                      {change.diff.split("\n").map((diffLine, lineIdx) => {
+                        const isAdd = diffLine.startsWith("+") && !diffLine.startsWith("+++");
+                        const isDel = diffLine.startsWith("-") && !diffLine.startsWith("---");
+                        const isHunk = diffLine.startsWith("@@");
+                        const bg = isAdd
+                          ? "rgba(34, 197, 94, 0.14)"
+                          : isDel
+                            ? "rgba(239, 68, 68, 0.14)"
+                            : isHunk
+                              ? palette.accentSoft
+                              : "transparent";
+                        const fg = isAdd
+                          ? palette.success
+                          : isDel
+                            ? palette.danger
+                            : isHunk
+                              ? palette.accent
+                              : palette.textMuted;
+                        return (
+                          <Text
+                            key={lineIdx}
+                            selectable
+                            style={[
+                              TYPOGRAPHY.monoSm,
+                              styles.diffLine,
+                              { color: fg, backgroundColor: bg },
+                            ]}
+                          >
+                            {diffLine || " "}
+                          </Text>
+                        );
+                      })}
+                    </View>
                   </ScrollView>
                 ) : (
                   <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle, padding: SPACING.sm }]}>
@@ -1188,21 +1223,21 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         <View
           style={[
             styles.aiEmptyMark,
-            { backgroundColor: palette.accentMuted, borderColor: palette.accent },
+            { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
           ]}
         >
-          <Icon name="ai" size={48} color={palette.accent} />
+          <NexPulseMark size={34} />
         </View>
         <Text style={[TYPOGRAPHY.title, { color: palette.text, marginTop: SPACING.md }]}>
-          {modeLabel ? `${modeLabel.label} mode` : "AI mode"}
+          How can I help build?
         </Text>
         <Text
           style={[
             TYPOGRAPHY.body,
-            { color: palette.textMuted, textAlign: "center", marginTop: 4 },
+            { color: palette.textMuted, textAlign: "center", marginTop: 4, maxWidth: 280 },
           ]}
         >
-          {modeLabel?.hint || "Ask anything about your workspace."}
+          {modeLabel ? `${modeLabel.label}: ${modeLabel.hint}` : "Ask anything about your workspace."}
         </Text>
         <View style={styles.aiSuggestions}>
           {STARTER_PROMPTS.map((prompt) => (
@@ -1211,16 +1246,19 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               onPress={() => setInput(prompt)}
               accessibilityRole="button"
               accessibilityLabel={`Use prompt: ${prompt}`}
-              style={[
+              style={({ pressed }) => [
                 styles.aiSuggestion,
-                { borderColor: palette.border, backgroundColor: palette.surface },
+                {
+                  borderColor: palette.borderSubtle,
+                  backgroundColor: pressed ? palette.surfacePressed : palette.surface,
+                },
               ]}
             >
-              <Icon name="ai" size={13} color={palette.accent} />
-              <Text style={[TYPOGRAPHY.caption, { color: palette.text, flex: 1 }]}>
+              <Icon name="ai" size={14} color={palette.accent} />
+              <Text style={[TYPOGRAPHY.label, { color: palette.text, flex: 1 }]}>
                 {prompt}
               </Text>
-              <Icon name="chevronRight" size={12} color={palette.textSubtle} />
+              <Icon name="chevronRight" size={14} color={palette.textSubtle} />
             </Pressable>
           ))}
         </View>
@@ -1233,32 +1271,62 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   const renderMessage = useCallback(
     (item: AiMessage, index: number) => {
       const isUser = item.role === "user";
-      const segments = parseMessageSegments(item.content || (streaming && index === messages.length - 1 ? "..." : ""));
+      const isActiveStream = !isUser && streaming && index === messages.length - 1;
+      const isEmptyStream = isActiveStream && !item.content.trim();
+      const segments = parseMessageSegments(item.content || "");
 
       return (
         <View
           key={item.id || `${item.role}-${index}`}
           style={[
             styles.bubble,
-            {
-              alignSelf: isUser ? "flex-end" : "stretch",
-              backgroundColor: isUser ? palette.accent : palette.surface,
-              borderColor: isUser ? palette.accent : palette.border,
-            },
+            isUser
+              ? {
+                  alignSelf: "flex-end",
+                  backgroundColor: palette.accentSoft,
+                  borderColor: palette.borderSubtle,
+                  borderLeftWidth: 2,
+                  borderLeftColor: palette.accent,
+                  maxWidth: "88%",
+                }
+              : {
+                  alignSelf: "stretch",
+                  backgroundColor: "transparent",
+                  borderColor: "transparent",
+                  paddingHorizontal: 0,
+                  paddingTop: 2,
+                  paddingBottom: SPACING.sm,
+                  borderBottomWidth: index < messages.length - 1 ? StyleSheet.hairlineWidth : 0,
+                  borderBottomColor: palette.separator,
+                },
           ]}
         >
           <View style={styles.rowBetween}>
-            <Text style={[
-              TYPOGRAPHY.micro,
-              { color: isUser ? palette.onAccent : palette.textSubtle, opacity: isUser ? 0.85 : 1 },
-            ]}>
-              {isUser ? "You" : item.model || "NexPulse AI"}
-              {item.createdAt
-                ? ` · ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                : ""}
-            </Text>
-            {!isUser && item.content && !streaming ? (
-              <Pressable onPress={() => void handleCopy(item.content, String(index))} hitSlop={8}>
+            <View style={styles.row}>
+              {!isUser ? <NexPulseMark size={14} /> : null}
+              <Text style={[
+                TYPOGRAPHY.micro,
+                {
+                  color: isUser ? palette.accent : palette.textSubtle,
+                },
+              ]}>
+                {isUser ? "You" : item.model || "NexPulse AI"}
+                {item.createdAt
+                  ? ` · ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  : ""}
+              </Text>
+            </View>
+            {!isUser && item.content && !isActiveStream ? (
+              <Pressable
+                onPress={() => void handleCopy(item.content, String(index))}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Copy response"
+                style={({ pressed }) => [
+                  styles.copyIconBtn,
+                  { backgroundColor: pressed ? palette.surfacePressed : "transparent" },
+                ]}
+              >
                 <Icon
                   name={copiedKey === String(index) ? "check" : "copy"}
                   size={13}
@@ -1266,35 +1334,47 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                 />
               </Pressable>
             ) : null}
-            {!isUser && streaming && index === messages.length - 1 ? (
+            {isActiveStream ? (
               <ActivityIndicator size="small" color={palette.accent} />
             ) : null}
           </View>
-          {segments.map((segment, segmentIndex) => {
-            if (segment.type === "code") {
-              return (
-                <AiCodeBlock
-                  key={`${index}-${segmentIndex}`}
-                  code={segment.value}
-                  language={segment.language || "text"}
-                  onInsert={targetFileId ? handleInsertIntoEditor : undefined}
-                />
-              );
-            }
-            return (
-              <Text
-                key={segmentIndex}
-                selectable
-                style={[TYPOGRAPHY.body, { color: isUser ? palette.onAccent : palette.text }]}
-              >
-                {segment.value.trim()}
+          {isEmptyStream ? (
+            <View style={styles.thinkingRow}>
+              <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
+                {statusLabel || "Thinking..."}
               </Text>
-            );
-          })}
+            </View>
+          ) : (
+            segments.map((segment, segmentIndex) => {
+              if (segment.type === "code") {
+                return (
+                  <AiCodeBlock
+                    key={`${index}-${segmentIndex}`}
+                    code={segment.value}
+                    language={segment.language || "text"}
+                    onInsert={targetFileId ? handleInsertIntoEditor : undefined}
+                  />
+                );
+              }
+              const trimmed = segment.value.trim();
+              if (!trimmed) return null;
+              return isUser ? (
+                <Text
+                  key={segmentIndex}
+                  selectable
+                  style={[TYPOGRAPHY.body, { color: palette.text, lineHeight: 21 }]}
+                >
+                  {trimmed}
+                </Text>
+              ) : (
+                <AiMarkdown key={segmentIndex} content={trimmed} />
+              );
+            })
+          )}
         </View>
       );
     },
-    [streaming, messages, parseMessageSegments, targetFileId, handleInsertIntoEditor, handleCopy, copiedKey, palette],
+    [streaming, messages, statusLabel, targetFileId, handleInsertIntoEditor, handleCopy, copiedKey, palette],
   );
 
   // ── Render tool activity strip ────────────────────────────────────────
@@ -1451,11 +1531,18 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     return (
       <Pressable
         onPress={() => setModelModalOpen(true)}
+        accessibilityRole="button"
         accessibilityLabel="Select AI model"
-        style={[styles.modelChip, { borderColor: palette.border, backgroundColor: palette.surface }]}
+        style={({ pressed }) => [
+          styles.modelChip,
+          {
+            borderColor: palette.borderSubtle,
+            backgroundColor: pressed ? palette.surfacePressed : palette.surface,
+          },
+        ]}
       >
         <Icon name="cpu" size={12} color={palette.accent} />
-        <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.text, maxWidth: 74 }]}>
+        <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.text, maxWidth: 112 }]}>
           {selectedModelLabel}
         </Text>
         <Icon name="chevronDown" size={11} color={palette.textSubtle} />
@@ -1467,22 +1554,27 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
 
   const renderModeBar = useCallback(() => {
     return (
-      <View style={[styles.modeBar, { borderBottomColor: palette.border, backgroundColor: palette.bgElevated }]}>
+      <View style={[styles.modeBar, { borderBottomColor: palette.separator, backgroundColor: palette.surfaceSubtle }]}>
         {/* Wrapping row: every mode stays visible on narrow screens. */}
         <View style={styles.modeWrap}>
           <Pressable
             onPress={() => setManualMode(null)}
-            style={[
+            style={({ pressed }) => [
               styles.modeChip,
               {
-                backgroundColor: manualMode === null ? palette.accentMuted : "transparent",
-                borderColor: manualMode === null ? palette.accent : palette.border,
+                backgroundColor:
+                  manualMode === null
+                    ? palette.accentMuted
+                    : pressed
+                      ? palette.surfacePressed
+                      : "transparent",
+                borderColor: manualMode === null ? palette.accent : palette.borderSubtle,
               },
             ]}
           >
             <Icon name="zap" size={12} color={manualMode === null ? palette.accent : palette.textMuted} />
             <Text style={[TYPOGRAPHY.caption, { color: manualMode === null ? palette.accent : palette.textMuted }]}>
-              Auto
+              {manualMode === null ? `Auto · ${detectedMode.charAt(0).toUpperCase()}${detectedMode.slice(1)}` : "Auto"}
             </Text>
           </Pressable>
           {MODES.map((item) => {
@@ -1920,8 +2012,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           style={[
             styles.composer,
             {
-              borderTopColor: palette.border,
-              backgroundColor: palette.bgElevated,
+              borderTopColor: palette.separator,
+              backgroundColor: palette.surfaceSubtle,
               paddingBottom: keyboardVisible ? SPACING.sm : Math.max(insets.bottom, SPACING.sm),
             },
           ]}
@@ -1929,21 +2021,31 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder={`${mode.toUpperCase()}: ${MODE_HINTS[mode]}`}
+            onFocus={() => setComposerFocused(true)}
+            onBlur={() => setComposerFocused(false)}
+            placeholder={MODE_HINTS[mode]}
             placeholderTextColor={palette.textSubtle}
             multiline
             maxLength={4000}
             style={[
               styles.input,
               TYPOGRAPHY.body,
-              { color: palette.text, backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                color: palette.text,
+                backgroundColor: palette.surface,
+                borderColor: composerFocused ? palette.accent : palette.borderSubtle,
+              },
             ]}
           />
           {streaming ? (
             <Pressable
               onPress={handleStop}
+              accessibilityRole="button"
               accessibilityLabel="Stop generation"
-              style={[styles.sendBtn, { backgroundColor: palette.danger }]}
+              style={({ pressed }) => [
+                styles.sendBtn,
+                { backgroundColor: palette.danger, opacity: pressed ? 0.85 : 1 },
+              ]}
             >
               <Icon name="stop" size={ICON_SIZES.md} color="#fff" />
             </Pressable>
@@ -1951,16 +2053,25 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             <Pressable
               onPress={() => void sendPrompt(input)}
               disabled={!input.trim()}
+              accessibilityRole="button"
               accessibilityLabel="Send prompt"
-              style={[
+              style={({ pressed }) => [
                 styles.sendBtn,
-                { backgroundColor: input.trim() ? palette.accent : palette.surfaceSubtle },
+                {
+                  backgroundColor: input.trim()
+                    ? pressed
+                      ? palette.accentHover
+                      : palette.accent
+                    : palette.surface,
+                  borderWidth: input.trim() ? 0 : StyleSheet.hairlineWidth,
+                  borderColor: palette.borderSubtle,
+                },
               ]}
             >
               <Icon
                 name="arrowUp"
                 size={ICON_SIZES.md}
-                color={input.trim() ? palette.onAccent : palette.textSubtle}
+                color={input.trim() ? palette.onAccent : palette.textDisabled}
               />
             </Pressable>
           )}
@@ -2034,27 +2145,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 7,
+    minHeight: 50,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   aiTitle: {
     flex: 1,
+    gap: 1,
   },
   aiMark: {
-    width: 30,
-    height: 30,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    width: 28,
+    height: 28,
+    borderRadius: RADIUS.sm,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
-  headerIcon: { padding: 4 },
+  headerIcon: { padding: 6, borderRadius: RADIUS.sm },
   historySearch: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.sm,
     minHeight: 38,
@@ -2062,18 +2175,18 @@ const styles = StyleSheet.create({
   modelChip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    borderWidth: 1,
-    borderRadius: RADIUS.full,
+    gap: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    maxWidth: 130,
+    maxWidth: 162,
   },
   modeBar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   modeWrap: {
@@ -2081,17 +2194,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: SPACING.sm,
+    gap: 6,
   },
   modeChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 5,
-    minHeight: 30,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    minHeight: 28,
+    borderRadius: RADIUS.sm,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   regenBtn: {
     flexDirection: "row",
@@ -2145,10 +2258,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   bubble: {
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    padding: SPACING.md,
-    gap: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    gap: 6,
   },
   proposalCard: {
     borderRadius: RADIUS.lg,
@@ -2175,7 +2289,11 @@ const styles = StyleSheet.create({
     padding: SPACING.sm,
   },
   opBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: RADIUS.sm },
-  diffScroll: { maxHeight: 220, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "transparent" },
+  diffScroll: { maxHeight: 240, borderTopWidth: StyleSheet.hairlineWidth },
+  diffBody: { paddingVertical: 4, minWidth: "100%" },
+  diffLine: { fontSize: 11.5, lineHeight: 17, paddingHorizontal: SPACING.sm },
+  copyIconBtn: { padding: 4, borderRadius: RADIUS.xs },
+  thinkingRow: { paddingVertical: 4 },
   warningRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -2228,7 +2346,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
@@ -2236,46 +2354,46 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 6,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 5,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   contextChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    borderWidth: 1,
-    borderRadius: RADIUS.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 8,
     paddingVertical: 3,
     maxWidth: "78%",
   },
-  quickActions: { borderTopWidth: StyleSheet.hairlineWidth, flexGrow: 0, maxHeight: 40 },
+  quickActions: { borderTopWidth: StyleSheet.hairlineWidth, flexGrow: 0, maxHeight: 38 },
   quickActionsContent: {
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 6,
+    gap: 6,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 5,
   },
   quickAction: {
-    borderWidth: 1,
-    borderRadius: RADIUS.full,
-    paddingHorizontal: SPACING.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
   input: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 40,
     maxHeight: 120,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingVertical: 9,
     fontFamily: FONTS.sans.regular,
   },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: RADIUS.full,
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
   },

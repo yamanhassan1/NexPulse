@@ -174,50 +174,44 @@ export function SignInScreen() {
           </View>
 
           <View style={styles.brandRow}>
-            <NexPulseLogo size={28} wordmark wordmarkColor={palette.text} />
+            <NexPulseLogo size={32} wordmark wordmarkColor={palette.text} />
           </View>
 
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.bgElevated, borderColor: palette.border },
-            ]}
-          >
-            <View style={styles.cardBody}>
-              <Text
-                style={[
-                  TYPOGRAPHY.titleLg,
-                  { color: palette.text, textAlign: "center" },
-                ]}
-              >
-                {mode === "signup"
-                  ? "Create NexPulse Account"
-                  : mode === "reset"
-                    ? "Reset Password"
-                    : mode === "verify"
-                      ? "Verify Your Email"
-                      : "Sign in to NexPulse"}
-              </Text>
-              <Text
-                style={[
-                  TYPOGRAPHY.body,
-                  {
-                    color: palette.textMuted,
-                    marginTop: SPACING.sm,
-                    textAlign: "center",
-                  },
-                ]}
-              >
-                {mode === "signup"
-                  ? "Access your cloud workspaces, AI assistant, and terminal."
-                  : mode === "reset"
-                    ? "Enter your account email to receive a reset link."
-                    : mode === "verify"
-                      ? "Open the verification link we emailed you, then continue."
-                      : "Continue to your projects, editor, and AI workflows."}
-              </Text>
+          <View style={styles.authBlock}>
+            <Text
+              style={[
+                TYPOGRAPHY.titleLg,
+                { color: palette.text, textAlign: "center" },
+              ]}
+            >
+              {mode === "signup"
+                ? "Create your account"
+                : mode === "reset"
+                  ? "Reset password"
+                  : mode === "verify"
+                    ? "Verify your email"
+                    : "Sign in to NexPulse"}
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.body,
+                {
+                  color: palette.textMuted,
+                  marginTop: SPACING.xs,
+                  textAlign: "center",
+                },
+              ]}
+            >
+              {mode === "signup"
+                ? "Cloud workspaces, AI assistant, and sandboxed terminal."
+                : mode === "reset"
+                  ? "Enter your account email to receive a reset link."
+                  : mode === "verify"
+                    ? "Open the verification link we emailed you, then continue."
+                    : "Continue to your projects, editor, and AI workflows."}
+            </Text>
 
-              <View style={styles.form}>
+            <View style={styles.form}>
             {mode === "signup" ? (
               <View style={styles.field}>
                 <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>Name</Text>
@@ -331,7 +325,6 @@ export function SignInScreen() {
                 </Pressable>
               )}
             </View>
-              </View>
             </View>
           </View>
 
@@ -400,27 +393,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  card: {
-    borderWidth: 1,
-    borderRadius: RADIUS.lg,
-    overflow: "hidden",
-  },
-  cardBody: {
-    padding: SPACING.xl,
+  authBlock: {
+    width: "100%",
+    maxWidth: 420,
+    alignSelf: "center",
   },
   form: {
     gap: SPACING.md,
-    marginTop: SPACING.xl,
+    marginTop: SPACING.xxl,
   },
   field: {
-    gap: SPACING.xs,
+    gap: 6,
   },
   input: {
-    minHeight: 48,
-    borderWidth: 1,
+    minHeight: 46,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
-    fontSize: 15,
+    fontSize: 14,
     fontFamily: FONTS.sans.regular,
   },
   passwordWrap: {

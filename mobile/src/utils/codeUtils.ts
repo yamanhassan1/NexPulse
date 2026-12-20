@@ -56,7 +56,22 @@ export function parseMessageSegments(content: string): ContentSegment[] {
     lastIndex = regex.lastIndex;
   }
   if (lastIndex < content.length) {
-    segments.push({ type: "text", value: content.slice(lastIndex) });
+    const rest = content.slice(lastIndex);
+    // Support unclosed fenced code blocks while streaming so code never
+    // flashes as raw backticks before the closing fence arrives.
+    const unclosed = /^([\s\S]*?)```([a-zA-Z0-9_-]*)\n([\s\S]*)$/.exec(rest);
+    if (unclosed) {
+      if (unclosed[1].trim()) {
+        segments.push({ type: "text", value: unclosed[1] });
+      }
+      segments.push({
+        type: "code",
+        language: unclosed[2] || "text",
+        value: unclosed[3].replace(/\n$/, ""),
+      });
+    } else {
+      segments.push({ type: "text", value: rest });
+    }
   }
   return segments.length ? segments : [{ type: "text", value: content }];
 }

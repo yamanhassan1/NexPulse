@@ -33,7 +33,16 @@ const ThemePreview = ({
   colors,
   active,
 }: {
-  colors: { bg: string; sidebar: string; panel: string; border: string; accent: string; fg: string };
+  colors: {
+    bg: string;
+    sidebar: string;
+    panel: string;
+    border: string;
+    accent: string;
+    fg: string;
+    keyword: string;
+    string: string;
+  };
   active: boolean;
 }) => (
   <View
@@ -42,16 +51,26 @@ const ThemePreview = ({
       { backgroundColor: colors.bg, borderColor: active ? colors.accent : colors.border },
     ]}
   >
-    <View style={[styles.previewSidebar, { backgroundColor: colors.sidebar }]}>
+    <View style={[styles.previewSidebar, { backgroundColor: colors.sidebar, borderRightColor: colors.border }]}>
       <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.35, width: 10 }]} />
-      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.2, width: 8 }]} />
       <View style={[styles.previewLine, { backgroundColor: colors.accent, width: 12 }]} />
+      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.2, width: 8 }]} />
+      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.25, width: 9 }]} />
     </View>
-    <View style={[styles.previewPanel, { backgroundColor: colors.panel }]}>
-      <View style={[styles.previewLine, { backgroundColor: colors.accent, width: 22 }]} />
-      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.4, width: 32 }]} />
-      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.25, width: 26 }]} />
-      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.4, width: 18 }]} />
+    <View style={styles.previewPanel}>
+      <View style={styles.previewCodeRow}>
+        <View style={[styles.previewLine, { backgroundColor: colors.keyword, width: 10 }]} />
+        <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.55, width: 16 }]} />
+      </View>
+      <View style={[styles.previewCodeRow, { paddingLeft: 4 }]}>
+        <View style={[styles.previewLine, { backgroundColor: colors.string, width: 18 }]} />
+        <View style={[styles.previewLine, { backgroundColor: colors.accent, width: 8 }]} />
+      </View>
+      <View style={[styles.previewLine, { backgroundColor: colors.fg, opacity: 0.28, width: 22 }]} />
+      <View style={styles.previewCodeRow}>
+        <View style={[styles.previewLine, { backgroundColor: colors.accent, width: 12 }]} />
+        <View style={[styles.previewLine, { backgroundColor: colors.keyword, opacity: 0.8, width: 12 }]} />
+      </View>
     </View>
   </View>
 );
@@ -196,6 +215,8 @@ export function ThemePickerModal({ visible, onClose }: Props) {
                         border: theme.palette.border,
                         accent: theme.palette.accent,
                         fg: theme.palette.text,
+                        keyword: theme.syntax.keyword,
+                        string: theme.syntax.string,
                       }}
                       active={active}
                     />
@@ -286,16 +307,17 @@ const styles = StyleSheet.create({
     padding: SPACING.sm,
   },
   preview: {
-    width: 54,
-    height: 40,
+    width: 60,
+    height: 42,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     flexDirection: "row",
     overflow: "hidden",
   },
-  previewSidebar: { width: 16, padding: 3, gap: 3 },
-  previewPanel: { flex: 1, padding: 4, gap: 3 },
-  previewLine: { height: 3, borderRadius: 1.5 },
+  previewSidebar: { width: 17, padding: 3, gap: 4, borderRightWidth: StyleSheet.hairlineWidth, justifyContent: "center" },
+  previewPanel: { flex: 1, paddingHorizontal: 5, paddingVertical: 4, gap: 4, justifyContent: "center" },
+  previewCodeRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  previewLine: { height: 2.5, borderRadius: 1.5 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: SPACING.xs },
   typeBadge: {
     borderWidth: StyleSheet.hairlineWidth,

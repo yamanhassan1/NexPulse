@@ -31,10 +31,16 @@ export function PrimaryButton({
     variant === "danger"
       ? palette.danger
       : variant === "secondary"
-        ? palette.surfaceSubtle
+        ? palette.surface
         : palette.accent;
+  const pressedBg =
+    variant === "danger"
+      ? palette.danger
+      : variant === "secondary"
+        ? palette.surfacePressed
+        : palette.accentHover;
   const fg = variant === "secondary" ? palette.text : palette.onAccent;
-  const borderColor = variant === "secondary" ? palette.borderStrong : "transparent";
+  const borderColor = variant === "secondary" ? palette.border : "transparent";
   const inactive = disabled || loading;
 
   return (
@@ -48,10 +54,10 @@ export function PrimaryButton({
         styles.btn,
         size === "sm" && styles.btnSmall,
         {
-          backgroundColor: bg,
+          backgroundColor: pressed && !inactive ? pressedBg : bg,
           borderColor,
-          borderWidth: variant === "secondary" ? 1 : 0,
-          opacity: inactive ? 0.55 : pressed ? 0.84 : 1,
+          borderWidth: variant === "secondary" ? StyleSheet.hairlineWidth : 0,
+          opacity: inactive ? 0.48 : pressed && variant === "danger" ? 0.88 : 1,
         },
         style,
       ]}
@@ -61,7 +67,9 @@ export function PrimaryButton({
       ) : (
         <>
           {icon ? <Icon name={icon} size={size === "sm" ? 13 : 16} color={fg} /> : null}
-          <Text style={[TYPOGRAPHY.bodySemibold, { color: fg }]}>{label}</Text>
+          <Text style={[size === "sm" ? TYPOGRAPHY.caption : TYPOGRAPHY.bodySemibold, { color: fg }]}>
+            {label}
+          </Text>
         </>
       )}
     </Pressable>
@@ -70,16 +78,17 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   btn: {
-    minHeight: 48,
+    minHeight: 46,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.lg,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: SPACING.xs,
+    gap: 6,
   },
   btnSmall: {
-    minHeight: 38,
+    minHeight: 34,
     paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.sm,
   },
 });

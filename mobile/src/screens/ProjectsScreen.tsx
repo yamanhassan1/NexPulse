@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   FlatList,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -21,6 +20,8 @@ import { PrimaryButton } from "../components/PrimaryButton";
 import { Chip } from "../components/Chip";
 import { Icon } from "../components/icons";
 import { NexPulseLogo } from "../components/NexPulseLogo";
+import { BottomSheet } from "../components/BottomSheet";
+import { getProjectColor } from "../utils/folderColor";
 import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { Project } from "../types/api";
 
@@ -142,17 +143,26 @@ export function ProjectsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: palette.bg }}>
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { borderBottomColor: palette.separator }]}>
         <View style={styles.topBarTitle}>
-          <NexPulseLogo size={24} />
-          <Text style={[TYPOGRAPHY.title, { color: palette.text }]}>Projects</Text>
+          <NexPulseLogo size={22} />
+          <Text style={[TYPOGRAPHY.titleSm, { color: palette.text }]}>Projects</Text>
+          {projects.length > 0 ? (
+            <Text style={[TYPOGRAPHY.micro, styles.countBadge, { color: palette.textSubtle, backgroundColor: palette.surface }]}>
+              {projects.length}
+            </Text>
+          ) : null}
         </View>
         <Pressable
           onPress={() => setCreateOpen(true)}
+          accessibilityRole="button"
           accessibilityLabel="Create project"
-          style={[styles.addBtn, { backgroundColor: palette.accent }]}
+          style={({ pressed }) => [
+            styles.addBtn,
+            { backgroundColor: pressed ? palette.accentHover : palette.accent },
+          ]}
         >
-          <Icon name="plus" size={ICON_SIZES.md} color={palette.onAccent} />
+          <Icon name="plus" size={18} color={palette.onAccent} />
         </Pressable>
       </View>
 
@@ -160,7 +170,7 @@ export function ProjectsScreen() {
         <View
           style={[
             styles.searchBox,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+            { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
           ]}
         >
           <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
@@ -169,8 +179,13 @@ export function ProjectsScreen() {
             onChangeText={setQuery}
             placeholder="Search projects..."
             placeholderTextColor={palette.textSubtle}
-            style={[TYPOGRAPHY.body, { flex: 1, color: palette.text }]}
+            style={[TYPOGRAPHY.body, { flex: 1, color: palette.text, paddingVertical: 8 }]}
           />
+          {query ? (
+            <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="Clear search">
+              <Icon name="closeCircle" size={ICON_SIZES.sm} color={palette.textSubtle} />
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={styles.chipsRow}>
@@ -184,7 +199,7 @@ export function ProjectsScreen() {
           ))}
           <View style={{ flex: 1 }} />
           <Chip
-            label={`Sort: ${sortBy === "recent" ? "Recent" : "A–Z"}`}
+            label={sortBy === "recent" ? "Recent" : "A–Z"}
             onPress={() => setSortBy((s) => (s === "recent" ? "name" : "recent"))}
           />
         </View>
@@ -203,6 +218,9 @@ export function ProjectsScreen() {
           data={filtered}
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.list}
+          ItemSeparatorComponent={() => (
+            <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.separator, marginLeft: 56 }} />
+          )}
           refreshControl={
             <RefreshControl
               refreshing={projectsLoading}
@@ -225,30 +243,50 @@ export function ProjectsScreen() {
                 setActiveProject(item);
                 navigation.navigate("ProjectWorkspace", { projectId: item._id });
               }}
-              style={[
-                styles.card,
-                { backgroundColor: palette.surface, borderColor: palette.border },
+              style={({ pressed }) => [
+                styles.row,
+                { backgroundColor: pressed ? palette.surfacePressed : "transparent" },
               ]}
             >
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text numberOfLines={1} style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>
+              <View
+                style={[
+                  styles.projectIcon,
+                  { backgroundColor: `${getProjectColor(item.name)}20` },
+                ]}
+              >
+                <Icon name="folder" size={16} color={getProjectColor(item.name)} />
+              </View>
+              <View style={{ flex: 1, gap: 1 }}>
+                <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
                   {item.name}
                 </Text>
-                <Text numberOfLines={2} style={[TYPOGRAPHY.caption, { color: palette.textSubtle }]}>
-                  {item.description || "No description"}
+                <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+                  {item.description || "Cloud workspace"}
                 </Text>
               </View>
               <View style={styles.cardActions}>
-                <Pressable onPress={() => void handleStar(item)} hitSlop={8}>
+                <Pressable
+                  onPress={() => void handleStar(item)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.isStarred ? "Unstar project" : "Star project"}
+                  style={styles.iconBtn}
+                >
                   <Icon
                     name="star"
-                    size={ICON_SIZES.md}
+                    size={16}
                     color={item.isStarred ? palette.warning : palette.textSubtle}
                     fill={item.isStarred ? palette.warning : "none"}
                   />
                 </Pressable>
-                <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
-                  <Icon name="trash" size={ICON_SIZES.md} color={palette.danger} />
+                <Pressable
+                  onPress={() => handleDelete(item)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${item.name}`}
+                  style={styles.iconBtn}
+                >
+                  <Icon name="trash" size={15} color={palette.textSubtle} />
                 </Pressable>
               </View>
             </Pressable>
@@ -256,61 +294,56 @@ export function ProjectsScreen() {
         />
       )}
 
-      <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: palette.bgElevated, borderColor: palette.border },
-            ]}
-          >
-            <Text style={[TYPOGRAPHY.title, { color: palette.text }]}>New Project</Text>
-            <TextInput
-              value={newName}
-              onChangeText={setNewName}
-              placeholder="Project name"
-              placeholderTextColor={palette.textSubtle}
-              style={[
-                styles.modalInput,
-                { backgroundColor: palette.surface, borderColor: palette.border, color: palette.text },
-              ]}
-            />
-            <TextInput
-              value={newDesc}
-              onChangeText={setNewDesc}
-              placeholder="Optional description"
-              placeholderTextColor={palette.textSubtle}
-              multiline
-              style={[
-                styles.modalInput,
-                {
-                  minHeight: 72,
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                  color: palette.text,
-                },
-              ]}
-            />
-            {createErr ? (
-              <Text style={[TYPOGRAPHY.caption, { color: palette.danger }]}>{createErr}</Text>
-            ) : null}
-            <View style={styles.modalBtns}>
-              <PrimaryButton
-                label="Cancel"
-                variant="secondary"
-                onPress={() => setCreateOpen(false)}
-                style={{ flex: 1 }}
-              />
-              <PrimaryButton
-                label="Create"
-                onPress={() => void handleCreate()}
-                loading={creating}
-                style={{ flex: 1 }}
-              />
-            </View>
-          </View>
+      <BottomSheet
+        visible={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New Project"
+      >
+        <TextInput
+          value={newName}
+          onChangeText={setNewName}
+          placeholder="Project name"
+          placeholderTextColor={palette.textSubtle}
+          style={[
+            styles.modalInput,
+            { backgroundColor: palette.surface, borderColor: palette.borderSubtle, color: palette.text },
+          ]}
+        />
+        <TextInput
+          value={newDesc}
+          onChangeText={setNewDesc}
+          placeholder="Optional description"
+          placeholderTextColor={palette.textSubtle}
+          multiline
+          style={[
+            styles.modalInput,
+            {
+              minHeight: 72,
+              backgroundColor: palette.surface,
+              borderColor: palette.borderSubtle,
+              color: palette.text,
+              textAlignVertical: "top",
+            },
+          ]}
+        />
+        {createErr ? (
+          <Text style={[TYPOGRAPHY.caption, { color: palette.danger }]}>{createErr}</Text>
+        ) : null}
+        <View style={styles.modalBtns}>
+          <PrimaryButton
+            label="Cancel"
+            variant="secondary"
+            onPress={() => setCreateOpen(false)}
+            style={{ flex: 1 }}
+          />
+          <PrimaryButton
+            label="Create"
+            onPress={() => void handleCreate()}
+            loading={creating}
+            style={{ flex: 1 }}
+          />
         </View>
-      </Modal>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -321,21 +354,33 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.md,
+    height: 50,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   addBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: RADIUS.full,
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
   },
   topBarTitle: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
-  controls: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, marginBottom: SPACING.sm },
+  countBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: RADIUS.sm,
+    overflow: "hidden",
+    fontVariant: ["tabular-nums"],
+  },
+  controls: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
+    gap: SPACING.sm,
+  },
   searchBox: {
-    minHeight: 44,
-    borderWidth: 1,
+    minHeight: 40,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
     flexDirection: "row",
@@ -343,41 +388,37 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   chipsRow: { flexDirection: "row", gap: SPACING.sm },
-  chip: {
-    borderWidth: 1,
-    borderRadius: RADIUS.full,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-  },
-  list: { padding: SPACING.lg, gap: SPACING.sm },
-  card: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    padding: SPACING.lg,
+  list: { paddingBottom: SPACING.xxxl },
+  row: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 12,
+    minHeight: 58,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,
   },
-  cardActions: { flexDirection: "row", alignItems: "center", gap: SPACING.md },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "flex-end",
+  projectIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  modalCard: {
-    borderTopLeftRadius: RADIUS.xl,
-    borderTopRightRadius: RADIUS.xl,
-    borderWidth: 1,
-    padding: SPACING.xl,
-    gap: SPACING.md,
+  cardActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    alignItems: "center",
+    justifyContent: "center",
   },
   modalInput: {
-    minHeight: 46,
-    borderWidth: 1,
+    minHeight: 44,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
-    fontSize: 15,
+    fontSize: 14,
     fontFamily: FONTS.sans.regular,
   },
   modalBtns: { flexDirection: "row", gap: SPACING.sm, marginTop: SPACING.xs },

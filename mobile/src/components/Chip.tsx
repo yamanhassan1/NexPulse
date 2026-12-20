@@ -22,16 +22,24 @@ export function Chip({ label, active = false, onPress, icon }: Props) {
       style={({ pressed }) => [
         styles.chip,
         {
-          borderColor: active ? palette.accent : palette.border,
-          backgroundColor: active ? palette.accentMuted : palette.surface,
-          opacity: pressed ? 0.75 : 1,
+          borderColor: active ? palette.accent : palette.borderSubtle,
+          backgroundColor: active
+            ? palette.accentMuted
+            : pressed
+              ? palette.surfacePressed
+              : palette.surface,
         },
       ]}
     >
       {icon ? (
         <Icon name={icon} size={12} color={active ? palette.accent : palette.textMuted} />
       ) : null}
-      <Text style={[TYPOGRAPHY.caption, { color: active ? palette.accent : palette.textMuted }]}>
+      <Text
+        style={[
+          TYPOGRAPHY.caption,
+          { color: active ? palette.accent : palette.textMuted },
+        ]}
+      >
         {label}
       </Text>
     </Pressable>
@@ -42,11 +50,11 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    borderWidth: 1,
+    gap: 5,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.full,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    minHeight: 32,
+    paddingVertical: 5,
+    minHeight: 30,
   },
 });

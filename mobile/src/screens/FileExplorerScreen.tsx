@@ -498,6 +498,9 @@ export function FileExplorerScreen() {
           data={visibleItems}
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.list}
+          ItemSeparatorComponent={() => (
+            <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.separator, marginLeft: 48 }} />
+          )}
           refreshControl={
             <RefreshControl
               refreshing={loading}
@@ -537,22 +540,33 @@ export function FileExplorerScreen() {
                     });
                   }
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.row,
                   {
-                    backgroundColor: palette.surface,
-                    borderColor:
-                      item._id === currentFileId ? palette.accent : palette.border,
+                    backgroundColor:
+                      item._id === currentFileId
+                        ? palette.accentSoft
+                        : pressed
+                          ? palette.surfacePressed
+                          : "transparent",
+                    borderLeftColor:
+                      item._id === currentFileId ? palette.accent : "transparent",
                   },
                 ]}
               >
                 <Icon
                   name={isFolder ? "folder" : fileIconForName(item.name)}
-                  size={ICON_SIZES.md}
+                  size={17}
                   color={isFolder ? palette.accent : palette.textMuted}
                 />
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      isFolder ? TYPOGRAPHY.bodyMedium : TYPOGRAPHY.monoSm,
+                      { color: item._id === currentFileId ? palette.accent : palette.text },
+                    ]}
+                  >
                     {item.name}
                   </Text>
                   {search.trim() ? (
@@ -845,12 +859,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: RADIUS.md,
   },
-  list: { padding: SPACING.lg, paddingTop: SPACING.sm, gap: SPACING.sm },
+  list: { paddingBottom: SPACING.xxxl },
   dirtyDot: { width: 7, height: 7, borderRadius: 4 },
   row: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    padding: SPACING.md,
+    borderLeftWidth: 2,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 10,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,

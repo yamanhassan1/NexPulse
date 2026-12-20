@@ -76,11 +76,11 @@ function GoogleButton({ busy, muted = false, disabled = false, onPress }: Button
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel="Continue with Google"
-      style={[
+      style={({ pressed }) => [
         styles.button,
         {
           borderColor: palette.border,
-          backgroundColor: palette.surface,
+          backgroundColor: pressed ? palette.surfacePressed : palette.surface,
           opacity: busy ? 0.6 : 1,
         },
       ]}

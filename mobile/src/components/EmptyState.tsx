@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../contexts/ThemeContext";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { Icon, type IconName } from "./icons";
 import { PrimaryButton } from "./PrimaryButton";
 
@@ -20,18 +20,18 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
       <View
         style={[
           styles.iconBox,
-          { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+          { backgroundColor: palette.surfaceSubtle, borderColor: palette.borderSubtle },
         ]}
       >
-        <Icon name={icon} size={ICON_SIZES.xl} color={palette.textSubtle} />
+        <Icon name={icon} size={24} strokeWidth={1.6} color={palette.textSubtle} />
       </View>
-      <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginTop: SPACING.md }]}>
+      <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginTop: SPACING.md, textAlign: "center" }]}>
         {title}
       </Text>
       <Text
         style={[
           TYPOGRAPHY.body,
-          { color: palette.textMuted, textAlign: "center", marginTop: SPACING.xs },
+          { color: palette.textMuted, textAlign: "center", marginTop: SPACING.xs, maxWidth: 290 },
         ]}
       >
         {description}
@@ -39,8 +39,9 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
       {actionLabel && onAction ? (
         <PrimaryButton
           label={actionLabel}
+          size="sm"
           onPress={onAction}
-          style={{ marginTop: SPACING.lg, minWidth: 160 }}
+          style={{ marginTop: SPACING.lg, minWidth: 148, paddingHorizontal: SPACING.xl }}
         />
       ) : null}
     </View>
@@ -55,10 +56,10 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xxxl,
   },
   iconBox: {
-    width: 56,
-    height: 56,
+    width: 48,
+    height: 48,
     borderRadius: RADIUS.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },

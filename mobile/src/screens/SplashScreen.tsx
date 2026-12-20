@@ -25,12 +25,12 @@ export function SplashScreen() {
   return (
     <View style={[styles.container, { backgroundColor: palette.bg }]}>
       <Animated.View style={{ transform: [{ scale: pulse }], alignItems: "center" }}>
-        <NexPulseLogo size={72} />
+        <NexPulseLogo size={64} />
         <Text style={[TYPOGRAPHY.titleLg, { color: palette.text, marginTop: SPACING.lg }]}>
           NexPulse
         </Text>
-        <Text style={[TYPOGRAPHY.body, { color: palette.textSubtle, marginTop: SPACING.xs }]}>
-          Project Workspace
+        <Text style={[TYPOGRAPHY.caption, { color: palette.textSubtle, marginTop: SPACING.xxs }]}>
+          Mobile AI Development Environment
         </Text>
       </Animated.View>
 

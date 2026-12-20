@@ -9,7 +9,7 @@ import { Chip } from "../components/Chip";
 import { Icon, type IconName } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
-import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
+import { RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import type { ActivityEvent } from "../types/api";
 
 type FilterKind = "all" | ActivityEvent["kind"];
@@ -49,7 +49,7 @@ export function ActivityScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
       <ScreenHeader title="Activity" subtitle="Workspace, AI, file & terminal events" />
 
-      <View style={[styles.filterBar, { borderBottomColor: palette.border, backgroundColor: palette.bgElevated }]}>
+      <View style={[styles.filterBar, { borderBottomColor: palette.separator, backgroundColor: palette.surfaceSubtle }]}>
         {(["all", "project", "file", "ai", "terminal"] as FilterKind[]).map((kind) => {
           const active = filter === kind;
           return (
@@ -67,6 +67,9 @@ export function ActivityScreen() {
         data={combined}
         keyExtractor={(item) => item.id}
         contentContainerStyle={combined.length === 0 ? styles.emptyContainer : styles.list}
+        ItemSeparatorComponent={() => (
+          <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.separator, marginLeft: 56 }} />
+        )}
         refreshControl={
           <RefreshControl
             refreshing={projectsLoading}
@@ -88,19 +91,22 @@ export function ActivityScreen() {
                 navigation.navigate("ProjectWorkspace", { projectId: item.projectId });
               }
             }}
-            style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+            style={({ pressed }) => [
+              styles.row,
+              { backgroundColor: pressed && item.projectId ? palette.surfacePressed : "transparent" },
+            ]}
           >
-            <View style={[styles.iconWrap, { backgroundColor: palette.accentMuted }]}>
-              <Icon name={KIND_ICON[item.kind]} size={ICON_SIZES.md} color={palette.accent} />
+            <View style={[styles.iconWrap, { backgroundColor: palette.accentSoft }]}>
+              <Icon name={KIND_ICON[item.kind]} size={15} color={palette.accent} />
             </View>
             <View style={styles.content}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>{item.title}</Text>
               <Text numberOfLines={2} style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
                 {item.detail}
               </Text>
-              <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle, marginTop: 2 }]}>
-                {item.projectName ? `${item.projectName} • ` : ""}
-                {new Date(item.timestamp).toLocaleTimeString()}
+              <Text style={[TYPOGRAPHY.micro, styles.meta, { color: palette.textSubtle, marginTop: 2 }]}>
+                {item.projectName ? `${item.projectName} · ` : ""}
+                {new Date(item.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </Text>
             </View>
           </Pressable>
@@ -125,22 +131,23 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
-  list: { padding: SPACING.lg, gap: SPACING.sm },
+  list: { paddingBottom: SPACING.xxxl },
   emptyContainer: { flex: 1 },
-  card: {
+  row: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 12,
   },
   iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: RADIUS.md,
+    width: 30,
+    height: 30,
+    borderRadius: RADIUS.sm,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: 2,
   },
   content: { flex: 1, gap: 2 },
+  meta: { fontVariant: ["tabular-nums"] },
 });
