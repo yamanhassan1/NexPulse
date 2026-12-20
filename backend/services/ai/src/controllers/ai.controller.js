@@ -5,6 +5,8 @@ import AiConversation from "../models/aiConversation.model.js";
 import AiProposal from "../models/aiProposal.model.js";
 import { AI_MODEL, listAiModels, resolveAiModel } from "../utils/llm.js";
 import { canonicalRevision, sanitizeEditorContext } from "../utils/editorContext.js";
+import { classifyAiRequest, toolBudgetForIntent } from "../utils/requestIntent.js";
+import { emptyResponseMessage } from "../utils/responseOutcome.js";
 import { getFile } from "../utils/fetchFileAPIs.js";
 import {
   calculateAiCost,
@@ -62,6 +64,8 @@ export const chat = async (req, res) => {
   let toolCallCount = 0;
   let proposalCreated = false;
   let outcome = "failed";
+  let requestIntent = "general";
+  let effectiveMaxToolCalls = 0;
   let userIdForUsage = "";
   const tokenUsage = { inputTokens: 0, outputTokens: 0 };
   let usageEstimated = false;
@@ -361,6 +365,18 @@ export const chat = async (req, res) => {
 
     recentHistory.push(new HumanMessage(existingUser?.content || message.trim()));
 
+    // General questions answer from knowledge; only project-related asks get
+    // filesystem tools, with a relevance-sized budget.
+    requestIntent =
+      mode === "ask"
+        ? classifyAiRequest(message, { hasEditorContext: Boolean(editorContext) })
+        : "project";
+    const toolBudget =
+      mode === "ask"
+        ? toolBudgetForIntent(requestIntent)
+        : MAX_TOOL_CALLS_BY_MODE[mode];
+    effectiveMaxToolCalls = toolBudget;
+
     const graphData = graph({
       projectId,
       userId,
@@ -370,13 +386,16 @@ export const chat = async (req, res) => {
       editorContext,
       mode,
       model: resolvedModel,
+      intent: requestIntent,
+      toolBudget,
     });
+    // Hard safety net; the graph itself degrades gracefully at the soft budget.
     const maxToolCalls = MAX_TOOL_CALLS_BY_MODE[mode];
     const stream = await graphData.stream(
       { messages: recentHistory },
       {
         streamMode: "updates",
-        recursionLimit: Math.min(40, maxToolCalls * 2 + 2),
+        recursionLimit: Math.max(4, Math.min(40, maxToolCalls * 2 + 2)),
         signal: streamAbortController.signal,
       },
     );
@@ -529,37 +548,40 @@ export const chat = async (req, res) => {
     }
 
     if (!disconnected && !res.writableEnded) {
-      if (finalMessage) {
-        if ((mode === "build" || mode === "agent") && !proposalCreated && changeRequest) {
-          finalMessage =
-            "I could not create a change proposal. No project files or folders were changed. " +
-            "Please retry and ask me to prepare the proposal explicitly.";
-        }
-        if (finalMessage !== lastEmittedMessage) {
-          sendEvent(res, "message", { content: finalMessage, requestId, taskId });
-          lastEmittedMessage = finalMessage;
-        }
-        await AiConversation.updateOne(
-          { _id: activeConversationId, owner: userId, projectId },
-          {
-            $push: {
-              messages: {
-                $each: [
-                  {
-                    role: "assistant",
-                    content: finalMessage.slice(0, 20000),
-                    mode,
-                    model: resolvedModel,
-                    turnId,
-                    createdAt: new Date(),
-                  },
-                ],
-                $slice: -100,
-              },
+      let emptyResponse = false;
+      if ((mode === "build" || mode === "agent") && !proposalCreated && changeRequest) {
+        finalMessage =
+          "I could not create a change proposal. No project files or folders were changed. " +
+          "Please retry and ask me to prepare the proposal explicitly.";
+      } else if (!finalMessage) {
+        // Never fabricate "Done" as an answer: report the real outcome.
+        emptyResponse = true;
+        finalMessage = emptyResponseMessage({ proposalCreated, toolCallCount });
+      }
+      if (finalMessage !== lastEmittedMessage) {
+        sendEvent(res, "message", { content: finalMessage, requestId, taskId });
+        lastEmittedMessage = finalMessage;
+      }
+      await AiConversation.updateOne(
+        { _id: activeConversationId, owner: userId, projectId },
+        {
+          $push: {
+            messages: {
+              $each: [
+                {
+                  role: "assistant",
+                  content: finalMessage.slice(0, 20000),
+                  mode,
+                  model: resolvedModel,
+                  turnId,
+                  createdAt: new Date(),
+                },
+              ],
+              $slice: -100,
             },
           },
-        );
-      }
+        },
+      );
       sendEvent(res, "usage", {
         inputTokens: tokenUsage.inputTokens,
         outputTokens: tokenUsage.outputTokens,
@@ -570,13 +592,14 @@ export const chat = async (req, res) => {
       });
       sendEvent(res, "done", {
         success: true,
-        message: finalMessage || "Done",
+        empty: emptyResponse,
+        message: finalMessage,
         requestId,
         taskId,
         conversationId: activeConversationId,
         turnId,
       });
-      outcome = "completed";
+      outcome = emptyResponse ? "empty" : "completed";
       res.end();
     }
   } catch (error) {
@@ -613,6 +636,8 @@ export const chat = async (req, res) => {
         mode: modeForLog,
         durationMs: Date.now() - startedAt,
         toolCallCount,
+        maxToolCalls: effectiveMaxToolCalls,
+        intent: requestIntent,
         inputTokens: tokenUsage.inputTokens,
         outputTokens: tokenUsage.outputTokens,
         usageEstimated,

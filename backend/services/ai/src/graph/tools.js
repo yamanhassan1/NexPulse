@@ -90,6 +90,7 @@ export const fileTool = ({
   requestId = "",
   mode = "ask",
   editorContext = null,
+  intent = "project",
 }) => {
   if (!["ask", "build", "agent"].includes(mode)) {
     throw new Error("Unsupported AI mode.");
@@ -133,9 +134,18 @@ export const fileTool = ({
     return { nodesById, nodesByPath };
   };
 
+  let treeServed = false;
   const getTreeTool = tool(
     async (_input, _runManager, config) => {
       console.log("ai tool-get_tree called");
+      if (treeServed) {
+        console.info(JSON.stringify({ event: "ai_tool_duplicate", requestId, projectId, intent, tool: "get_tree" }));
+        return JSON.stringify({
+          success: true,
+          note: "The project tree was already returned in this turn. Reuse it instead of calling get_tree again.",
+        });
+      }
+      treeServed = true;
       const result = await loadProjectTree(config?.signal);
       const budget = { remaining: MAX_TREE_NODES, truncated: false };
       const tree = compactTree(result, "", budget);
@@ -174,6 +184,7 @@ export const fileTool = ({
     },
   );
 
+  const readFiles = new Map();
   const getFileTool = tool(
     async ({ fileId, path }, _runManager, config) => {
       const tree = await loadProjectTree(config?.signal);
@@ -208,10 +219,29 @@ export const fileTool = ({
       }
 
       const resolvedFileId = String(resolvedEntry._id);
+      const alreadyRead = readFiles.get(resolvedFileId);
+      if (alreadyRead) {
+        console.info(JSON.stringify({
+          event: "ai_tool_duplicate",
+          requestId,
+          projectId,
+          intent,
+          tool: "get_file",
+          resolvedFileId,
+          resolvedPath: alreadyRead,
+        }));
+        return JSON.stringify({
+          success: true,
+          note: "This file was already read in this turn. Reuse the earlier content instead of reading it again.",
+          path: alreadyRead,
+        });
+      }
+      readFiles.set(resolvedFileId, resolvedEntry.path);
       console.info(JSON.stringify({
         event: "ai_file_read",
         requestId,
         projectId,
+        intent,
         requestedFileId: String(fileId || "").slice(0, 64),
         resolvedFileId,
         requestedPath: normalizedPath.slice(0, 512),

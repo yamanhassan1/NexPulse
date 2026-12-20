@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import axios from "axios";
-import { listAiModels, resolveAiModel, AI_MODEL } from "../src/utils/llm.js";
+import { listAiModels, resolveAiModel, isSelectableModelId, AI_MODEL } from "../src/utils/llm.js";
 
 const originalGet = axios.get;
 const TEST_KEY = "sk-or-v1-test-key-1234567890abcdef";
@@ -49,6 +49,7 @@ test("models endpoint maps provider entries with safe defaults", async () => {
           data: [
             { id: "deepseek/deepseek-chat", name: "DeepSeek Chat", author: "deepseek", context_length: 128000 },
             { id: "openai/gpt-4o-mini" },
+            { id: "~google/gemini-helium-latest", name: "Gemini Helium Latest", author: "google" },
           ],
         },
       };
@@ -60,20 +61,35 @@ test("models endpoint maps provider entries with safe defaults", async () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, "https://openrouter.ai/api/v1/models");
     assert.ok(calls[0].config.timeout > 0);
-    assert.equal(models.length, 2);
+    assert.equal(models.length, 3);
     assert.deepEqual(models[0], {
       id: "deepseek/deepseek-chat",
       name: "DeepSeek Chat",
       provider: "deepseek",
       contextLength: 128000,
+      available: true,
     });
     assert.equal(models[1].id, "openai/gpt-4o-mini");
     assert.equal(models[1].name, "openai/gpt-4o-mini");
     assert.equal(models[1].provider, "openrouter");
     assert.equal(models[1].contextLength, null);
+    assert.equal(models[1].available, true);
+    // The catalogue marks IDs that chat validation would reject.
+    assert.equal(models[2].available, false);
   } finally {
     Object.assign(axios, { get: originalGet });
   }
+});
+
+test("model IDs are validated by one shared rule", () => {
+  assert.equal(isSelectableModelId("deepseek/deepseek-chat"), true);
+  assert.equal(isSelectableModelId("openai/gpt-4o-mini:free"), true);
+  assert.equal(isSelectableModelId(" ~google/gemini-helium-latest "), false);
+  assert.equal(isSelectableModelId("bad model id"), false);
+  assert.equal(isSelectableModelId("x".repeat(201)), false);
+  assert.equal(isSelectableModelId(""), false);
+  assert.equal(isSelectableModelId(undefined), false);
+  assert.throws(() => resolveAiModel("~google/gemini-helium-latest"), /invalid/);
 });
 
 test("models endpoint never leaks the provider credential into the response", async () => {

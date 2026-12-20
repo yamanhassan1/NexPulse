@@ -56,6 +56,22 @@ test("chat rejects a model that is not in the provider catalog", async () => {
   }
 });
 
+test("chat rejects a model ID that fails the shared validation rule", async () => {
+  const res = createResponse();
+  await chat({
+    requestId: "test-request",
+    headers: { "x-user-id": "64a000000000000000000001" },
+    body: {
+      projectId: "64a000000000000000000002",
+      message: "Help me",
+      mode: "ask",
+      model: "~google/gemini-helium-latest",
+    },
+  }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.message, "The requested AI model ID is invalid.");
+});
+
 test("chat returns 413 before provider catalog lookup for oversized messages", async () => {
   const originals = { axiosGet: axios.get };
   let providerLookupCalled = false;
