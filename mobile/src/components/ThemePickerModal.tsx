@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,8 @@ import {
   View,
 } from "react-native";
 import { useTheme } from "../contexts/ThemeContext";
+import { BottomSheet } from "./BottomSheet";
+import { Chip } from "./Chip";
 import { ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { Icon } from "./icons";
 import type { ThemeType } from "../theme/themes";
@@ -95,26 +96,10 @@ export function ThemePickerModal({ visible, onClose }: Props) {
   }, [themes, favorites, recents, filter, search]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <Pressable style={styles.backdropFill} onPress={onClose} accessibilityLabel="Close theme picker" />
-        <View
-          style={[
-            styles.sheet,
-            { backgroundColor: palette.bgElevated, borderColor: palette.border },
-          ]}
-        >
-          <View style={styles.headerRow}>
-            <View style={styles.flex}>
-              <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Themes</Text>
-              <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-                {themes.length} built-in themes shared with the web app
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
-              <Icon name="close" size={ICON_SIZES.md} color={palette.textMuted} />
-            </Pressable>
-          </View>
+    <BottomSheet visible={visible} onClose={onClose} title="Themes">
+      <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+        {themes.length} built-in themes shared with the web app
+      </Text>
 
           <Pressable
             onPress={() => void setFollowSystem(!followSystem)}
@@ -168,21 +153,12 @@ export function ThemePickerModal({ visible, onClose }: Props) {
             {TYPE_FILTERS.map((item) => {
               const active = filter === item.id;
               return (
-                <Pressable
+                <Chip
                   key={item.id}
+                  label={item.label}
+                  active={active}
                   onPress={() => setFilter(item.id)}
-                  style={[
-                    styles.filterChip,
-                    {
-                      borderColor: active ? palette.accent : palette.border,
-                      backgroundColor: active ? palette.accentMuted : palette.surface,
-                    },
-                  ]}
-                >
-                  <Text style={[TYPOGRAPHY.micro, { color: active ? palette.accent : palette.textMuted }]}>
-                    {item.label}
-                  </Text>
-                </Pressable>
+                />
               );
             })}
           </ScrollView>
@@ -258,9 +234,7 @@ export function ThemePickerModal({ visible, onClose }: Props) {
               })
             )}
           </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheet>
   );
 }
 

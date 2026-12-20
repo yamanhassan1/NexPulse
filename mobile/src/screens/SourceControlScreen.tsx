@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,10 +12,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import { EmptyState } from "../components/EmptyState";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Icon, type IconName } from "../components/icons";
+import { BottomSheet } from "../components/BottomSheet";
 import { useTheme } from "../contexts/ThemeContext";
 import {
   abortGitMerge,
@@ -58,8 +59,8 @@ const STATUS_COLOR: Record<string, "success" | "warning" | "danger" | "accent" |
 
 export function SourceControlScreen() {
   const { palette } = useTheme();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"SourceControl">>();
   const projectId: string = route.params?.projectId || "";
   const projectName: string = route.params?.projectName || "Project";
 
@@ -109,6 +110,7 @@ export function SourceControlScreen() {
       if (busy) return;
       setBusy(key);
       setError("");
+      setNotice("");
       try {
         await action();
         await refresh();
@@ -341,6 +343,7 @@ export function SourceControlScreen() {
               <PrimaryButton
                 label="Abort Merge"
                 variant="secondary"
+                icon="close"
                 loading={busy === "abort-merge"}
                 onPress={() => void runAction("abort-merge", () => abortGitMerge(projectId))}
               />
@@ -376,12 +379,14 @@ export function SourceControlScreen() {
               />
               <PrimaryButton
                 label="Commit Staged Changes"
+                icon="check"
                 loading={busy === "commit"}
                 disabled={!message.trim() || status.staged.length === 0}
                 onPress={() =>
                   void runAction("commit", async () => {
                     await commitGitChanges(projectId, message.trim());
                     setMessage("");
+                    setNotice("Committed staged changes.");
                   })
                 }
               />
@@ -610,15 +615,11 @@ export function SourceControlScreen() {
         )}
       </ScrollView>
 
-      <Modal
+      <BottomSheet
         visible={Boolean(resolveTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setResolveTarget(null)}
+        onClose={() => setResolveTarget(null)}
+        title="Resolve conflict"
       >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
-            <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Resolve conflict</Text>
             <Text numberOfLines={2} style={[TYPOGRAPHY.mono, { color: palette.textMuted }]}>
               {resolveTarget?.path}
             </Text>
@@ -641,13 +642,9 @@ export function SourceControlScreen() {
               variant="secondary"
               onPress={() => setResolveTarget(null)}
             />
-          </View>
-        </View>
-      </Modal>
+      </BottomSheet>
 
-      <Modal visible={Boolean(diff)} transparent animationType="slide" onRequestClose={() => setDiff(null)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setDiff(null)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
+      <BottomSheet visible={Boolean(diff)} onClose={() => setDiff(null)}>
             <Text numberOfLines={1} style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>
               {diff?.path}
             </Text>
@@ -661,9 +658,7 @@ export function SourceControlScreen() {
             {diff?.truncated ? (
               <Text style={[TYPOGRAPHY.micro, { color: palette.warning }]}>Diff truncated.</Text>
             ) : null}
-          </View>
-        </Pressable>
-      </Modal>
+      </BottomSheet>
     </SafeAreaView>
   );
 }

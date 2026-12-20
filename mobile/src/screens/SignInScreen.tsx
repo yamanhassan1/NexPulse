@@ -1,7 +1,5 @@
 import React, { useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +13,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { GoogleAuthButton } from "../components/GoogleAuthButton";
 import { NexPulseLogo } from "../components/NexPulseLogo";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
 import { Icon } from "../components/icons";
 import {
   resendVerificationEmail,
@@ -150,10 +149,7 @@ export function SignInScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <KeyboardAwareComposer>
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
@@ -376,7 +372,7 @@ export function SignInScreen() {
             </View>
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareComposer>
     </SafeAreaView>
   );
 }

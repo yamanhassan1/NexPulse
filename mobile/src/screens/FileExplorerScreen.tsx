@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import * as DocumentPicker from "expo-document-picker";
 import * as Clipboard from "expo-clipboard";
 import * as FileSystem from "expo-file-system/legacy";
@@ -69,10 +70,10 @@ const collectFolderIds = (node: FileNode): Set<string> => {
 export function FileExplorerScreen() {
   const { palette } = useTheme();
   const { recordActivity, recordRecentFile, fileDrafts, recentFiles, projectEventVersion } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
-  const projectId: string = route.params.projectId;
-  const projectName: string = route.params.projectName || "Project";
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"FileExplorer">>();
+  const projectId: string = route.params?.projectId || "";
+  const projectName: string = route.params?.projectName || "Project";
 
   const [tree, setTree] = useState<FileNode[]>([]);
   const [loading, setLoading] = useState(true);

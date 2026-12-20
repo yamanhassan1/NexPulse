@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Icon, type IconName } from "../components/icons";
@@ -37,8 +38,8 @@ const OPTIONS: OptionChip[] = [
 
 export function ProjectSearchScreen() {
   const { palette } = useTheme();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"ProjectSearch">>();
   const projectId: string = route.params?.projectId || "";
   const projectName: string = route.params?.projectName || "Project";
 

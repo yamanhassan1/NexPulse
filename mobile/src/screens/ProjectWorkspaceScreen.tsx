@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { getProjectById, renameProject } from "../services/projectService";
@@ -24,9 +25,9 @@ import type { Project } from "../types/api";
 export function ProjectWorkspaceScreen() {
   const { palette } = useTheme();
   const { activeProject, setActiveProject, refreshProjects, recentFiles, recordActivity } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
-  const projectId: string = route.params?.projectId || activeProject?._id;
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"ProjectWorkspace">>();
+  const projectId: string = route.params?.projectId || activeProject?._id || "";
 
   const [project, setProject] = useState<Project | null>(activeProject);
   const [loading, setLoading] = useState(true);

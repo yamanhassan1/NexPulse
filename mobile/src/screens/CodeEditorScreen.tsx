@@ -15,11 +15,13 @@ import {
   type TextInputInstance,
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import * as Clipboard from "expo-clipboard";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Icon, type IconName } from "../components/icons";
 import { BottomWorkspaceNavigation } from "../components/BottomWorkspaceNavigation";
+import { BottomSheet } from "../components/BottomSheet";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { ApiError } from "../services/apiClient";
@@ -78,8 +80,8 @@ export function CodeEditorScreen(props: Props) {
     recordRecentFile,
     recordActivity,
   } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"CodeEditor">>();
   const fileId: string = props.fileId || route.params?.fileId || "";
   const projectId: string = props.projectId || route.params?.projectId || "";
   const projectName: string = props.projectName || route.params?.projectName || "Workspace";
@@ -783,7 +785,7 @@ export function CodeEditorScreen(props: Props) {
               ]}
             >
               {saving ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={palette.onAccent} />
               ) : (
                 <Text
                   style={[
@@ -1087,7 +1089,10 @@ export function CodeEditorScreen(props: Props) {
 
       <Modal visible={filesOpen} transparent animationType="slide" onRequestClose={() => setFilesOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setFilesOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
+          <View
+            style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={[TYPOGRAPHY.subtitle, { color: palette.text, marginBottom: SPACING.sm }]}>
               Open Files
             </Text>
@@ -1185,7 +1190,10 @@ export function CodeEditorScreen(props: Props) {
 
       <Modal visible={diagnosticsOpen} transparent animationType="slide" onRequestClose={() => setDiagnosticsOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setDiagnosticsOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
+          <View
+            style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}
+            onStartShouldSetResponder={() => true}
+          >
             <View style={styles.rowBetween}>
               <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>
                 {diagnostics.length > 0
@@ -1235,10 +1243,11 @@ export function CodeEditorScreen(props: Props) {
         </Pressable>
       </Modal>
 
-      <Modal visible={settingsOpen} transparent animationType="slide" onRequestClose={() => setSettingsOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setSettingsOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
-            <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Editor Settings</Text>
+      <BottomSheet
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Editor Settings"
+      >
             <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
               Preferences are stored on this device and applied to every file.
             </Text>
@@ -1283,9 +1292,7 @@ export function CodeEditorScreen(props: Props) {
                 );
               })}
             </View>
-          </View>
-        </Pressable>
-      </Modal>
+      </BottomSheet>
     </SafeAreaView>
   );
 }

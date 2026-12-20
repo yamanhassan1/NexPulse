@@ -48,6 +48,8 @@ export interface AiModelOption {
   name: string;
   provider?: string;
   contextLength?: number | null;
+  /** Server-authoritative: false when chat validation would reject this ID. */
+  available?: boolean;
 }
 
 export type AiMode = "ask" | "build" | "agent";

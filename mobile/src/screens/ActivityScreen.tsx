@@ -2,8 +2,10 @@ import React, { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
+import type { TabNavigation } from "../navigation/types";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
+import { Chip } from "../components/Chip";
 import { Icon, type IconName } from "../components/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -22,7 +24,7 @@ const KIND_ICON: Record<ActivityEvent["kind"], IconName> = {
 export function ActivityScreen() {
   const { palette } = useTheme();
   const { activity, projects, projectsLoading, refreshProjects } = useWorkspace();
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<TabNavigation<"ActivityTab">>();
   const [filter, setFilter] = useState<FilterKind>("all");
 
   const combined = useMemo(() => {
@@ -51,21 +53,12 @@ export function ActivityScreen() {
         {(["all", "project", "file", "ai", "terminal"] as FilterKind[]).map((kind) => {
           const active = filter === kind;
           return (
-            <Pressable
+            <Chip
               key={kind}
+              label={kind === "all" ? "All" : kind === "ai" ? "AI" : kind.charAt(0).toUpperCase() + kind.slice(1)}
+              active={active}
               onPress={() => setFilter(kind)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: active ? palette.accentMuted : palette.surface,
-                  borderColor: active ? palette.accent : palette.border,
-                },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: active ? palette.accent : palette.textMuted }]}>
-                {kind === "all" ? "All" : kind === "ai" ? "AI" : kind.charAt(0).toUpperCase() + kind.slice(1)}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>

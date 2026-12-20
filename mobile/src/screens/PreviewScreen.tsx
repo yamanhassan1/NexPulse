@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { EmptyState } from "../components/EmptyState";
@@ -53,8 +54,8 @@ const flattenWebFiles = (
 export function PreviewScreen() {
   const { palette } = useTheme();
   const { activeProject, fileDrafts } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"Preview">>();
 
   const projectId: string = route.params?.projectId || activeProject?._id || "";
   const projectName: string = route.params?.projectName || activeProject?.name || "Workspace";

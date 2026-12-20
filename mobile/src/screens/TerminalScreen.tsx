@@ -8,14 +8,16 @@ import {
   View,
   type ScrollViewInstance,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { StackNavigation, StackRoute } from "../navigation/types";
 import { io, Socket } from "socket.io-client";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { Icon, type IconName } from "../components/icons";
 import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
 import { BottomWorkspaceNavigation } from "../components/BottomWorkspaceNavigation";
+import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
 import { getTerminalBaseUrl } from "../constants/config";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -40,9 +42,11 @@ interface Props {
 
 export function TerminalScreen({ projectId, projectName, onBack }: Props) {
   const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const { activeProject, recordActivity } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<StackNavigation>();
+  const route = useRoute<StackRoute<"Terminal">>();
   const targetProjectId = projectId || route.params?.projectId || activeProject?._id || "";
   const targetProjectName = projectName || route.params?.projectName || activeProject?.name || "Workspace";
   const sessionIndex = Math.max(1, Number(route.params?.sessionIndex) || 1);
@@ -321,7 +325,16 @@ export function TerminalScreen({ projectId, projectName, onBack }: Props) {
           ))}
         </View>
 
-        <View style={[styles.inputRow, { backgroundColor: palette.bgElevated, borderTopColor: palette.border }]}>
+        <View
+          style={[
+            styles.inputRow,
+            {
+              backgroundColor: palette.bgElevated,
+              borderTopColor: palette.border,
+              paddingBottom: keyboardVisible ? SPACING.sm : Math.max(insets.bottom, SPACING.sm),
+            },
+          ]}
+        >
           <Text style={[TYPOGRAPHY.mono, { color: palette.accent }]}>$</Text>
           <TextInput
             value={command}

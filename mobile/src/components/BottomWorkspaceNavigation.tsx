@@ -1,6 +1,8 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../contexts/ThemeContext";
+import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
 import { ICON_SIZES, SPACING, TYPOGRAPHY } from "../theme/tokens";
 import { Icon, type IconName } from "./icons";
 
@@ -24,11 +26,18 @@ interface Props {
  */
 export function BottomWorkspaceNavigation({ active, onSelect }: Props) {
   const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   return (
     <View
       style={[
         styles.bar,
-        { backgroundColor: palette.bgElevated, borderTopColor: palette.border },
+        {
+          backgroundColor: palette.bgElevated,
+          borderTopColor: palette.border,
+          // Respect gesture navigation when the keyboard is hidden.
+          paddingBottom: keyboardVisible ? SPACING.xs : Math.max(insets.bottom, SPACING.xs),
+        },
       ]}
     >
       {ITEMS.map((item) => {
@@ -66,7 +75,6 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingBottom: SPACING.xs,
   },
   item: {
     flex: 1,

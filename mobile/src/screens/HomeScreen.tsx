@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
+import type { TabNavigation } from "../navigation/types";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -30,7 +31,7 @@ export function HomeScreen() {
     refreshProjects,
     setActiveProject,
   } = useWorkspace();
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<TabNavigation<"HomeTab">>();
 
   useEffect(() => {
     if (!projects.length) {

@@ -12,14 +12,20 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation, useRoute } from "@react-navigation/native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Clipboard from "expo-clipboard";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeader } from "../components/ScreenHeader";
 import { KeyboardAwareComposer } from "../components/KeyboardAwareComposer";
-import { Icon } from "../components/icons";
+import { BottomSheet } from "../components/BottomSheet";
+import { AiCodeBlock } from "../components/AiCodeBlock";
+import { Icon, type IconName } from "../components/icons";
+import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
+import { relativeTime } from "../utils/relativeTime";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
+import type { TabNavigation, TabRoute } from "../navigation/types";
 import {
   createAiConversation,
   deleteAiConversation,
@@ -44,6 +50,12 @@ import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens"
 import { parseMessageSegments } from "../utils/codeUtils";
 import { buildEditorContext } from "../utils/editorContext";
 import { detectAiMode } from "../utils/aiModeDetection";
+import {
+  cleanAiErrorMessage,
+  findModel,
+  isModelAvailable,
+  mergeDoneContent,
+} from "../utils/aiWorkspace";
 import type {
   AiConversationDetail,
   AiConversationSummary,
@@ -55,21 +67,7 @@ import type {
   AiUsage,
 } from "../types/api";
 
-interface Props {
-  projectId?: string;
-  projectName?: string;
-  activeFileId?: string;
-}
-
-interface AiRouteParams {
-  projectId?: string;
-  projectName?: string;
-  activeFileId?: string;
-  filePath?: string;
-  fileContent?: string;
-  selection?: { start: number; end: number };
-  cursorOffset?: number;
-}
+// ── Constants ────────────────────────────────────────────────────────────
 
 const MODES: { id: AiMode; label: string; hint: string }[] = [
   { id: "ask", label: "Ask", hint: "Read-only answers & explanations" },
@@ -83,20 +81,27 @@ const MODE_HINTS: Record<AiMode, string> = {
   agent: "Give the agent a task to investigate and complete...",
 };
 
-// Contextual actions for the selection/file already attached to the request.
-// They fill the composer (never auto-send) so the user reviews the prompt.
-const QUICK_ACTIONS: {
-  id: string;
-  label: string;
-  mode: AiMode;
-  prompt: (subject: string) => string;
-}[] = [
-  { id: "explain", label: "Explain", mode: "ask", prompt: (subject) => `Explain ${subject}.` },
-  { id: "refactor", label: "Refactor", mode: "build", prompt: (subject) => `Refactor ${subject} for clarity without changing behavior.` },
-  { id: "fix", label: "Fix", mode: "build", prompt: (subject) => `Find and fix bugs in ${subject}.` },
-  { id: "tests", label: "Tests", mode: "build", prompt: (subject) => `Generate tests for ${subject}.` },
-  { id: "docs", label: "Docs", mode: "build", prompt: (subject) => `Add documentation to ${subject}.` },
-  { id: "optimize", label: "Optimize", mode: "build", prompt: (subject) => `Optimize ${subject} for performance and readability.` },
+const MODE_ICONS: Record<AiMode, IconName> = {
+  ask: "chats",
+  build: "code",
+  agent: "bot",
+};
+
+const STARTER_PROMPTS = [
+  "Explain this project's architecture",
+  "Find and fix a bug in this file",
+  "Refactor the selected code for readability",
+  "Generate unit tests for the selected function",
+];
+
+// Quick actions supported by the current workflow
+const QUICK_ACTIONS = [
+  { id: "explain", label: "Explain", mode: "ask" as const, prompt: (subject: string) => `Explain ${subject}.` },
+  { id: "fix", label: "Fix", mode: "build" as const, prompt: (subject: string) => `Find and fix bugs in ${subject}.` },
+  { id: "refactor", label: "Refactor", mode: "build" as const, prompt: (subject: string) => `Refactor ${subject} for clarity without changing behavior.` },
+  { id: "tests", label: "Tests", mode: "build" as const, prompt: (subject: string) => `Generate tests for ${subject}.` },
+  { id: "docs", label: "Docs", mode: "build" as const, prompt: (subject: string) => `Add documentation to ${subject}.` },
+  { id: "optimize", label: "Optimize", mode: "build" as const, prompt: (subject: string) => `Optimize ${subject} for performance and readability.` },
 ];
 
 const STATUS_META: Record<
@@ -111,8 +116,8 @@ const STATUS_META: Record<
   rolling_back: { label: "Rolling back...", tone: "warning" },
   rolled_back: { label: "Rolled back", tone: "muted" },
   rollback_failed: { label: "Rollback failed", tone: "danger" },
-  conflict: { label: "Conflict", tone: "warning" },
   failed: { label: "Failed", tone: "danger" },
+  conflict: { label: "Conflict", tone: "warning" },
 };
 
 const OPERATION_LABEL: Record<string, string> = {
@@ -125,6 +130,8 @@ const OPERATION_LABEL: Record<string, string> = {
   move_file: "Move",
 };
 
+type ModelFilter = "all" | "free" | "favorites" | "recents" | "coding" | "reasoning";
+
 const diffStats = (diff = ""): { added: number; removed: number } => {
   let added = 0;
   let removed = 0;
@@ -133,6 +140,14 @@ const diffStats = (diff = ""): { added: number; removed: number } => {
     else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
   }
   return { added, removed };
+};
+
+// ── UI Helpers ──────────────────────────────────────────────────────────
+
+type ActivityEntry = {
+  id: string;
+  message: string;
+  tone: "accent" | "success" | "danger" | "muted";
 };
 
 const isFreeModel = (model: AiModelOption): boolean => model.id.endsWith(":free");
@@ -151,16 +166,18 @@ const formatCost = (cost: number): string => {
   return `$${cost.toFixed(3)}`;
 };
 
-type ModelFilter = "all" | "free" | "favorites" | "recents" | "coding" | "reasoning";
+// ── Main Component ──────────────────────────────────────────────────────
 
-interface ActivityEntry {
-  id: string;
-  message: string;
-  tone: "accent" | "success" | "danger" | "muted";
+interface Props {
+  projectId?: string;
+  projectName?: string;
+  activeFileId?: string;
 }
 
 export function AiAssistantScreen({ projectId, projectName, activeFileId }: Props) {
   const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const {
     activeProject,
     fileDrafts,
@@ -168,12 +185,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     refreshProjects,
     recordActivity,
   } = useWorkspace();
-  const navigation = useNavigation<{
-    canGoBack: () => boolean;
-    goBack: () => void;
-    navigate: (name: string, params?: object) => void;
-  }>();
-  const route = useRoute<RouteProp<Record<string, AiRouteParams>, string>>();
+  const navigation = useNavigation<TabNavigation<"AITab">>();
+  const route = useRoute<TabRoute<"AITab">>();
 
   const targetProjectId =
     projectId || route.params?.projectId || activeProject?._id || "";
@@ -202,13 +215,14 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
   const [renameTarget, setRenameTarget] = useState<AiConversationSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [proposalBusyId, setProposalBusyId] = useState<string | null>(null);
   const [deleteConfirmations, setDeleteConfirmations] = useState<Record<string, boolean>>({});
   const [expandedChanges, setExpandedChanges] = useState<Record<string, boolean>>({});
   const [modelSearch, setModelSearch] = useState("");
-  const [modelFilter, setModelFilter] = useState<ModelFilter>("all");
+  const [modelFilter, setModelFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const [conversationPage, setConversationPage] = useState(1);
@@ -216,9 +230,23 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
 
   const abortStreamRef = useRef<(() => void) | null>(null);
   const listRef = useRef<FlatList<AiMessage>>(null);
+  const [atBottom, setAtBottom] = useState(true);
+
+  // ── Scroll to latest message ──────────────────────────────────────────
+
+  const scrollToLatest = useCallback((animated = true) => {
+    setAtBottom(true);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }));
+    });
+  }, []);
+
+  // ── Detect mode from input ────────────────────────────────────────────
 
   const detectedMode = useMemo(() => detectAiMode(input), [input]);
   const mode: AiMode = manualMode ?? detectedMode;
+
+  // ── Draft/file context ────────────────────────────────────────────────
 
   const activeDraft = targetFileId
     ? fileDrafts[`${targetProjectId}:${targetFileId}`]
@@ -260,6 +288,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     return ids;
   }, [fileDrafts]);
 
+  // ── Models ────────────────────────────────────────────────────────────
+
   const providers = useMemo(() => {
     const set = new Set<string>();
     for (const model of models) {
@@ -282,7 +312,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         .toLowerCase()
         .includes(needle);
     });
-  }, [models, modelSearch, modelFilter, providerFilter, modelFavorites, modelRecents]);
+  }, [models, modelSearch, modelFilter, modelFavorites, modelRecents]);
 
   const selectedModelLabel = useMemo(
     () => models.find((model) => model.id === selectedModel)?.name || "Default model",
@@ -297,6 +327,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     });
   }, []);
 
+  // ── Conversation loading ──────────────────────────────────────────────
+
   const loadConversation = useCallback(
     async (conversationId: string) => {
       const detail: AiConversationDetail = await getAiConversation(
@@ -305,13 +337,14 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
       );
       setActiveConvId(detail.id);
       setMessages(detail.messages || []);
+      scrollToLatest(false);
       setProposals(detail.proposals || []);
       setManualMode(detail.mode || null);
       if (detail.model) setSelectedModel(detail.model);
       setDeleteConfirmations({});
       setError(null);
     },
-    [targetProjectId],
+    [targetProjectId, scrollToLatest],
   );
 
   const loadBootstrap = useCallback(async () => {
@@ -359,6 +392,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     };
   }, [loadBootstrap]);
 
+  // ── Activity management ───────────────────────────────────────────────
+
   const pushActivity = useCallback(
     (message: string, tone: ActivityEntry["tone"] = "muted") => {
       setActivity((current) => [
@@ -395,7 +430,6 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     setMessages([]);
     setProposals([]);
     setUsage(null);
-    setActivity([]);
     setManualMode(null);
     setError(null);
   }, [streaming]);
@@ -491,6 +525,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     [targetProjectId, activeConvId],
   );
 
+  // ── Send prompt ───────────────────────────────────────────────────────
+
   const sendPrompt = useCallback(
     async (rawPrompt: string) => {
       const trimmed = rawPrompt.trim();
@@ -540,6 +576,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         createdAt: new Date().toISOString(),
       };
       setMessages((current) => [...current, userMessage, assistantMessage]);
+      scrollToLatest();
       setStreaming(true);
       setStatusLabel("Connecting...");
 
@@ -637,17 +674,23 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           setStreaming(false);
           setStatusLabel(null);
           abortStreamRef.current = null;
-          if (typeof data.message === "string" && data.message) {
-            setMessages((current) => {
-              const existing = current.find((message) => message.id === assistantId);
-              if (existing?.content?.trim()) return current;
-              return current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, content: String(data.message) }
-                  : message,
-              );
-            });
-          }
+          const empty = Boolean(data.empty);
+          const doneMessage = typeof data.message === "string" ? data.message : "";
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === assistantId
+                ? {
+                    ...message,
+                    content: mergeDoneContent({
+                      existing: message.content,
+                      doneMessage,
+                      empty,
+                    }),
+                  }
+                : message,
+            ),
+          );
+          if (empty) pushActivity("Empty response from the model", "muted");
           const nextConversationId =
             typeof data.conversationId === "string" ? data.conversationId : conversationId;
           if (nextConversationId) {
@@ -674,11 +717,12 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           setStreaming(false);
           setStatusLabel(null);
           abortStreamRef.current = null;
-          setError(message);
+          const clean = cleanAiErrorMessage(message);
+          setError(clean);
           setMessages((current) =>
             current.map((item) =>
               item.id === assistantId && !item.content
-                ? { ...item, content: message }
+                ? { ...item, content: clean }
                 : item,
             ),
           );
@@ -723,13 +767,17 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
   }, [messages, streaming, sendPrompt]);
 
   const handleCopy = useCallback(async (content: string, key: string) => {
-    await Share.share({ message: content });
+    try {
+      await Clipboard.setStringAsync(content);
+    } catch {
+      await Share.share({ message: content });
+    }
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1500);
   }, []);
 
-  // Sends generated code to the active editor as an unsaved draft; the user
-  // still decides whether to save it.
+  // ── Insert code into editor ───────────────────────────────────────────
+
   const handleInsertIntoEditor = useCallback(
     (code: string) => {
       if (!targetProjectId || !targetFileId) return;
@@ -753,6 +801,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     ],
   );
 
+  // ── Model selection ────────────────────────────────────────────────────
+
   const selectModel = useCallback(
     async (modelId: string) => {
       setSelectedModel(modelId);
@@ -773,6 +823,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     });
   }, []);
 
+  // ── Proposal conflict detection ───────────────────────────────────────
+
   const proposalHasConflict = useCallback(
     (proposal: AiProposal): boolean => {
       if (proposal.status !== "pending") return false;
@@ -787,6 +839,8 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     },
     [dirtyFileIds, targetFileId, activeDraft],
   );
+
+  // ── Execute proposal ──────────────────────────────────────────────────
 
   const executeProposal = useCallback(
     async (
@@ -891,18 +945,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     [executeProposal],
   );
 
-  if (!targetProjectId) {
-    return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
-        <ScreenHeader title="AI Assistant" onBack={handleGoBack} />
-        <EmptyState
-          icon="ai"
-          title="Select a project first"
-          description="Open a project to chat with AI, generate code, and review file proposals."
-        />
-      </SafeAreaView>
-    );
-  }
+  // ── Render proposal card ──────────────────────────────────────────────
 
   const renderProposalCard = (proposal: AiProposal) => {
     const meta = STATUS_META[proposal.status] || STATUS_META.pending;
@@ -998,7 +1041,10 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                 </View>
                 <Text
                   numberOfLines={2}
-                  style={[TYPOGRAPHY.mono, { color: palette.text, flex: 1, fontSize: 11 }]}
+                  style={[
+                    TYPOGRAPHY.mono,
+                    { color: palette.text, flex: 1, fontSize: 11 },
+                  ]}
                 >
                   {change.previousPath && change.previousPath !== change.path
                     ? `${change.previousPath} -> ${change.path}`
@@ -1068,9 +1114,9 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
               <Pressable
                 disabled={proposalBusyId === proposal.id || streaming}
                 onPress={() => handleProposalPress(proposal, "reject")}
-                style={[styles.proposalBtn, { borderColor: palette.border, backgroundColor: palette.bg }]}
+                style={[styles.proposalBtn, { borderColor: palette.danger, backgroundColor: palette.bg }]}
               >
-                <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>Reject</Text>
+                <Text style={[TYPOGRAPHY.caption, { color: palette.danger }]}>Reject</Text>
               </Pressable>
               <Pressable
                 disabled={
@@ -1115,9 +1161,9 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             <Pressable
               disabled={proposalBusyId === proposal.id || streaming}
               onPress={() => handleProposalPress(proposal, "rollback")}
-              style={[styles.proposalBtn, { borderColor: palette.border, backgroundColor: palette.bg }]}
+              style={[styles.proposalBtn, { borderColor: palette.warning, backgroundColor: palette.bg }]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>
+              <Text style={[TYPOGRAPHY.caption, { color: palette.warning }]}>
                 {proposal.status === "applied" ? "Roll back" : "Retry rollback"}
               </Text>
             </Pressable>
@@ -1133,38 +1179,297 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
     );
   };
 
-  return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
-      <ScreenHeader
-        title="AI Assistant"
-        subtitle={targetProjectName}
-        onBack={handleGoBack}
-        right={
-          <>
-            <Pressable
-              onPress={() => setHistoryModalOpen(true)}
-              style={[styles.headerPill, { borderColor: palette.border, backgroundColor: palette.surface }]}
-              accessibilityLabel="Conversation history"
-            >
-              <Icon name="chats" size={ICON_SIZES.sm} color={palette.text} />
-              <Text style={[TYPOGRAPHY.caption, { color: palette.text }]}>Chats</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setModelModalOpen(true)}
-              style={[styles.headerPill, { borderColor: palette.border, backgroundColor: palette.surface }]}
-              accessibilityLabel="Select AI model"
-            >
-              <Icon name="cpu" size={ICON_SIZES.sm} color={palette.accent} />
-              <Text numberOfLines={1} style={[TYPOGRAPHY.caption, { color: palette.text, maxWidth: 92 }]}>
-                {selectedModelLabel}
-              </Text>
-            </Pressable>
-          </>
-        }
-      />
+  // ── Render empty state ────────────────────────────────────────────────
 
+  const renderEmptyState = () => {
+    const modeLabel = MODES.find((item) => item.id === mode);
+    return (
+      <ScrollView contentContainerStyle={styles.aiEmpty}>
+        <View
+          style={[
+            styles.aiEmptyMark,
+            { backgroundColor: palette.accentMuted, borderColor: palette.accent },
+          ]}
+        >
+          <Icon name="ai" size={48} color={palette.accent} />
+        </View>
+        <Text style={[TYPOGRAPHY.title, { color: palette.text, marginTop: SPACING.md }]}>
+          {modeLabel ? `${modeLabel.label} mode` : "AI mode"}
+        </Text>
+        <Text
+          style={[
+            TYPOGRAPHY.body,
+            { color: palette.textMuted, textAlign: "center", marginTop: 4 },
+          ]}
+        >
+          {modeLabel?.hint || "Ask anything about your workspace."}
+        </Text>
+        <View style={styles.aiSuggestions}>
+          {STARTER_PROMPTS.map((prompt) => (
+            <Pressable
+              key={prompt}
+              onPress={() => setInput(prompt)}
+              accessibilityRole="button"
+              accessibilityLabel={`Use prompt: ${prompt}`}
+              style={[
+                styles.aiSuggestion,
+                { borderColor: palette.border, backgroundColor: palette.surface },
+              ]}
+            >
+              <Icon name="ai" size={13} color={palette.accent} />
+              <Text style={[TYPOGRAPHY.caption, { color: palette.text, flex: 1 }]}>
+                {prompt}
+              </Text>
+              <Icon name="chevronRight" size={12} color={palette.textSubtle} />
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── Render conversation messages ────────────────────────────────────────
+
+  const renderMessage = useCallback(
+    (item: AiMessage, index: number) => {
+      const isUser = item.role === "user";
+      const segments = parseMessageSegments(item.content || (streaming && index === messages.length - 1 ? "..." : ""));
+
+      return (
+        <View
+          key={item.id || `${item.role}-${index}`}
+          style={[
+            styles.bubble,
+            {
+              alignSelf: isUser ? "flex-end" : "stretch",
+              backgroundColor: isUser ? palette.accent : palette.surface,
+              borderColor: isUser ? palette.accent : palette.border,
+            },
+          ]}
+        >
+          <View style={styles.rowBetween}>
+            <Text style={[
+              TYPOGRAPHY.micro,
+              { color: isUser ? palette.onAccent : palette.textSubtle, opacity: isUser ? 0.85 : 1 },
+            ]}>
+              {isUser ? "You" : item.model || "NexPulse AI"}
+              {item.createdAt
+                ? ` · ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                : ""}
+            </Text>
+            {!isUser && item.content && !streaming ? (
+              <Pressable onPress={() => void handleCopy(item.content, String(index))} hitSlop={8}>
+                <Icon
+                  name={copiedKey === String(index) ? "check" : "copy"}
+                  size={13}
+                  color={copiedKey === String(index) ? palette.success : palette.textMuted}
+                />
+              </Pressable>
+            ) : null}
+            {!isUser && streaming && index === messages.length - 1 ? (
+              <ActivityIndicator size="small" color={palette.accent} />
+            ) : null}
+          </View>
+          {segments.map((segment, segmentIndex) => {
+            if (segment.type === "code") {
+              return (
+                <AiCodeBlock
+                  key={`${index}-${segmentIndex}`}
+                  code={segment.value}
+                  language={segment.language || "text"}
+                  onInsert={targetFileId ? handleInsertIntoEditor : undefined}
+                />
+              );
+            }
+            return (
+              <Text
+                key={segmentIndex}
+                selectable
+                style={[TYPOGRAPHY.body, { color: isUser ? palette.onAccent : palette.text }]}
+              >
+                {segment.value.trim()}
+              </Text>
+            );
+          })}
+        </View>
+      );
+    },
+    [streaming, messages, parseMessageSegments, targetFileId, handleInsertIntoEditor, handleCopy, copiedKey, palette],
+  );
+
+  // ── Render tool activity strip ────────────────────────────────────────
+
+  const renderActivityStrip = useCallback(() => {
+    if (activity.length === 0) return null;
+    return (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.activityStrip}>
+        {activity.map((entry) => (
+          <View
+            key={entry.id}
+            style={[
+              styles.activityChip,
+              {
+                borderColor:
+                  entry.tone === "success"
+                    ? palette.success
+                    : entry.tone === "danger"
+                      ? palette.danger
+                      : palette.border,
+                backgroundColor: palette.surface,
+              },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.micro, { color: palette.textMuted }]}>{entry.message}</Text>
+          </View>
+        ))}
+      </ScrollView>
+    );
+  }, [activity, palette]);
+
+  // ── Render status banner ──────────────────────────────────────────────
+
+  const renderStatusBanner = useCallback(() => {
+    if (!statusLabel) return null;
+    return (
+      <View style={[styles.statusBanner, { backgroundColor: palette.surfaceSubtle }]}>
+        <ActivityIndicator size="small" color={palette.accent} />
+        <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>{statusLabel}</Text>
+      </View>
+    );
+  }, [statusLabel, palette]);
+
+  // ── Render usage strip ────────────────────────────────────────────────
+
+  const renderUsageStrip = useCallback(() => {
+    if (!usage) return null;
+    return (
+      <View style={[styles.usageStrip, { borderTopColor: palette.border }]}>
+        <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+          Usage: {usage.inputTokens} in / {usage.outputTokens} out · {formatCost(usage.costUsd || 0)}
+          {usage.estimated ? " (estimated)" : ""}
+        </Text>
+      </View>
+    );
+  }, [usage, palette, formatCost]);
+
+  // ── Render error banner ───────────────────────────────────────────────
+
+  const renderErrorBanner = useCallback(() => {
+    if (!error) return null;
+    return (
+      <View style={[styles.errorBanner, { backgroundColor: palette.surface, borderColor: palette.danger }]}>
+        <Text style={[TYPOGRAPHY.caption, { color: palette.danger, flex: 1 }]}>{error}</Text>
+        <Pressable onPress={() => setError(null)}>
+          <Icon name="close" size={ICON_SIZES.sm} color={palette.danger} />
+        </Pressable>
+      </View>
+    );
+  }, [error, palette]);
+
+  // ── Render context row ────────────────────────────────────────────────
+
+  const renderContextRow = useCallback(() => {
+    if (!editorContext) return null;
+    return (
+      <View
+        style={[
+          styles.contextRow,
+          { backgroundColor: palette.bgElevated, borderTopColor: palette.border },
+        ]}
+      >
+        <Pressable
+          onPress={() => setContextAttached((value) => !value)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: contextAttached }}
+          accessibilityLabel="Toggle editor context"
+          style={[
+            styles.contextChip,
+            {
+              borderColor: contextAttached ? palette.accent : palette.border,
+              backgroundColor: contextAttached ? palette.accentMuted : palette.surface,
+            },
+          ]}
+        >
+          <Icon
+            name="fileText"
+            size={12}
+            color={contextAttached ? palette.accent : palette.textSubtle}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              TYPOGRAPHY.micro,
+              { color: contextAttached ? palette.accent : palette.textSubtle, maxWidth: 200 },
+            ]}
+          >
+            {contextFilePath || "Editor context"}
+            {contextAttached ? " attached" : " off"}
+          </Text>
+          <Icon
+            name={contextAttached ? "close" : "plus"}
+            size={12}
+            color={contextAttached ? palette.accent : palette.textSubtle}
+          />
+        </Pressable>
+        <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle, flex: 1 }]}>
+          {targetProjectName}
+        </Text>
+      </View>
+    );
+  }, [editorContext, contextAttached, contextFilePath, targetProjectName, palette]);
+
+  // ── Render quick actions ──────────────────────────────────────────────
+
+  const renderQuickActions = useCallback(() => {
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={[styles.quickActions, { borderTopColor: palette.border, backgroundColor: palette.bgElevated }]}
+        contentContainerStyle={styles.quickActionsContent}
+      >
+        {QUICK_ACTIONS.map((action) => (
+          <Pressable
+            key={action.id}
+            onPress={() => {
+              setManualMode(action.mode);
+              setInput(action.prompt(contextLabel));
+            }}
+            accessibilityLabel={`AI action: ${action.label}`}
+            style={[styles.quickAction, { borderColor: palette.border, backgroundColor: palette.surface }]}
+          >
+            <Text style={[TYPOGRAPHY.micro, { color: palette.textMuted }]}>{action.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    );
+  }, [contextLabel, palette]);
+
+  // ── Render model chip ─────────────────────────────────────────────────
+
+  const renderModelChip = useCallback(() => {
+    return (
+      <Pressable
+        onPress={() => setModelModalOpen(true)}
+        accessibilityLabel="Select AI model"
+        style={[styles.modelChip, { borderColor: palette.border, backgroundColor: palette.surface }]}
+      >
+        <Icon name="cpu" size={12} color={palette.accent} />
+        <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.text, maxWidth: 74 }]}>
+          {selectedModelLabel}
+        </Text>
+        <Icon name="chevronDown" size={11} color={palette.textSubtle} />
+      </Pressable>
+    );
+  }, [selectedModelLabel, palette]);
+
+  // ── Render mode bar ───────────────────────────────────────────────────
+
+  const renderModeBar = useCallback(() => {
+    return (
       <View style={[styles.modeBar, { borderBottomColor: palette.border, backgroundColor: palette.bgElevated }]}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRow}>
+        {/* Wrapping row: every mode stays visible on narrow screens. */}
+        <View style={styles.modeWrap}>
           <Pressable
             onPress={() => setManualMode(null)}
             style={[
@@ -1177,7 +1482,7 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           >
             <Icon name="zap" size={12} color={manualMode === null ? palette.accent : palette.textMuted} />
             <Text style={[TYPOGRAPHY.caption, { color: manualMode === null ? palette.accent : palette.textMuted }]}>
-              Auto ({detectedMode})
+              Auto
             </Text>
           </Pressable>
           {MODES.map((item) => {
@@ -1194,13 +1499,18 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
                   },
                 ]}
               >
+                <Icon
+                  name={MODE_ICONS[item.id]}
+                  size={12}
+                  color={active ? palette.accent : palette.textMuted}
+                />
                 <Text style={[TYPOGRAPHY.caption, { color: active ? palette.accent : palette.textMuted }]}>
                   {item.label}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
         {messages.some((message) => message.role === "user") && !streaming ? (
           <Pressable onPress={handleRegenerate} style={styles.regenBtn} accessibilityLabel="Regenerate response">
             <Icon name="refresh" size={ICON_SIZES.sm} color={palette.textMuted} />
@@ -1208,249 +1518,414 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
           </Pressable>
         ) : null}
       </View>
+    );
+  }, [manualMode, mode, detectedMode, streaming, handleRegenerate, palette]);
 
+  // ── Render sheet close button (model modal) ───────────────────────────
+
+  const renderModelModalContent = useCallback(() => {
+    return (
+      <View>
+        <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+          Models are reported by the AI service. Availability and entitlements remain server-authoritative.
+        </Text>
+        {selectedModel && !isModelAvailable(findModel(models, selectedModel)) ? (
+          <Text style={[TYPOGRAPHY.micro, { color: palette.warning }]}>
+            The selected model is no longer available. Choose another model before sending.
+          </Text>
+        ) : null}
+        <View style={[styles.searchRow, { borderColor: palette.border, backgroundColor: palette.surface }]}>
+          <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
+          <TextInput
+            value={modelSearch}
+            onChangeText={setModelSearch}
+            placeholder="Search models..."
+            placeholderTextColor={palette.textSubtle}
+            style={[TYPOGRAPHY.body, { flex: 1, color: palette.text }]}
+          />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          {(["all", "free", "favorites", "recents", "coding", "reasoning"] as ModelFilter[]).map((filter) => (
+            <Pressable
+              key={filter}
+              onPress={() => setModelFilter(filter)}
+              style={[
+                styles.filterChip,
+                {
+                  borderColor: modelFilter === filter ? palette.accent : palette.border,
+                  backgroundColor: modelFilter === filter ? palette.accentMuted : palette.surface,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  TYPOGRAPHY.micro,
+                  { color: modelFilter === filter ? palette.accent : palette.textMuted },
+                ]}
+              >
+                {filter.charAt(0).toUpperCase() + filter.slice(1)}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        {providers.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+            {["all", ...providers].map((provider) => (
+              <Pressable
+                key={provider}
+                onPress={() => setProviderFilter(provider)}
+                style={[
+                  styles.filterChip,
+                  {
+                    borderColor: providerFilter === provider ? palette.accent : palette.border,
+                    backgroundColor: providerFilter === provider ? palette.accentMuted : palette.surface,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.micro,
+                    { color: providerFilter === provider ? palette.accent : palette.textMuted },
+                  ]}
+                >
+                  {provider === "all" ? "All providers" : provider}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+        <Pressable
+          onPress={() => void selectModel("")}
+          style={[
+            styles.modelRow,
+            {
+              borderColor: selectedModel === "" ? palette.accent : palette.border,
+              backgroundColor: selectedModel === "" ? palette.accentMuted : palette.surface,
+            },
+          ]}
+        >
+          <View style={styles.flex}>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>Default model</Text>
+            <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>The model the service picks</Text>
+          </View>
+          {selectedModel === "" ? (
+            <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
+          ) : null}
+        </Pressable>
+        <FlatList
+          data={filteredModels}
+          keyExtractor={(model) => model.id}
+          style={{ maxHeight: 360, flexGrow: 0 }}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={12}
+          windowSize={7}
+          ListEmptyComponent={
+            <Text style={[TYPOGRAPHY.body, { color: palette.textMuted, padding: SPACING.md }]}>
+              No models match these filters. The AI service may not have reported a catalogue.
+            </Text>
+          }
+          renderItem={({ item: model }) => {
+            const selected = model.id === selectedModel;
+            const available = isModelAvailable(model);
+            return (
+              <View
+                style={[
+                  styles.modelRow,
+                  {
+                    borderColor: selected ? palette.accent : palette.border,
+                    backgroundColor: selected ? palette.accentMuted : palette.surface,
+                    opacity: available ? 1 : 0.55,
+                  },
+                ]}
+              >
+                <Pressable
+                  style={styles.flex}
+                  disabled={!available}
+                  accessibilityState={{ disabled: !available }}
+                  onPress={() => void selectModel(model.id)}
+                >
+                  <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
+                    {model.name}
+                  </Text>
+                  <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: available ? palette.textSubtle : palette.warning }]}>
+                    {model.provider || "unknown provider"}
+                    {model.contextLength ? ` · ${Math.round(model.contextLength / 1000)}K context` : ""}
+                    {isFreeModel(model) ? " · free tier" : ""}
+                    {available ? "" : " · unavailable"}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => void toggleModelFavorite(model.id)} hitSlop={8}>
+                  <Icon
+                    name="star"
+                    size={ICON_SIZES.md}
+                    color={modelFavorites.includes(model.id) ? palette.warning : palette.textSubtle}
+                    fill={modelFavorites.includes(model.id) ? palette.warning : "none"}
+                  />
+                </Pressable>
+                {selected ? (
+                  <Icon name="checkCircle" size={ICON_SIZES.md} color={available ? palette.accent : palette.warning} />
+                ) : null}
+              </View>
+            );
+          }}
+        />
+      </View>
+    );
+  }, [modelSearch, modelFilter, modelFavorites, modelRecents, providers, palette, selectedModel, selectModel, toggleModelFavorite, filteredModels, models]);
+
+  // ── Render history modal content ──────────────────────────────────────
+
+  const renderHistoryModalContent = useCallback(() => {
+    return (
+      <>
+      <View style={styles.rowBetween}>
+        <View
+          style={[
+            styles.flex,
+            styles.historySearch,
+            { borderColor: palette.border, backgroundColor: palette.surface },
+          ]}
+        >
+          <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
+          <TextInput
+            value={historySearch}
+            onChangeText={setHistorySearch}
+            placeholder="Search conversations..."
+            placeholderTextColor={palette.textSubtle}
+            style={[TYPOGRAPHY.body, styles.flex, { color: palette.text }]}
+          />
+        </View>
+        <Pressable onPress={handleNewConversation} style={[styles.headerPill, { borderColor: palette.accent }]}>
+          <Icon name="plus" size={ICON_SIZES.sm} color={palette.accent} />
+          <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>New</Text>
+        </Pressable>
+      </View>
+      <ScrollView style={{ maxHeight: 400 }}>
+        {conversations.length === 0 ? (
+          <Text style={[TYPOGRAPHY.body, { color: palette.textMuted }]}>No conversations yet.</Text>
+        ) : (
+          conversations
+            .filter(
+              (conversation) =>
+                !historySearch.trim() ||
+                (conversation.title || "Untitled conversation")
+                  .toLowerCase()
+                  .includes(historySearch.trim().toLowerCase()),
+            )
+            .map((conversation) => (
+              <View
+                key={conversation.id}
+                style={[
+                  styles.modelRow,
+                  {
+                    borderColor: conversation.id === activeConvId ? palette.accent : palette.border,
+                    backgroundColor: conversation.id === activeConvId ? palette.accentMuted : palette.surface,
+                  },
+                ]}
+              >
+                <Pressable style={styles.flex} onPress={() => void handleSelectConversation(conversation)}>
+                  <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
+                    {conversation.title || "Untitled conversation"}
+                  </Text>
+                  <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+                    {String(conversation.mode || "ask").toUpperCase()}
+                    {conversation.updatedAt ? ` · ${relativeTime(conversation.updatedAt)}` : ""}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => openRename(conversation)} hitSlop={8}>
+                  <Icon name="pencil" size={ICON_SIZES.sm} color={palette.textMuted} />
+                </Pressable>
+                <Pressable onPress={() => handleDeleteConversation(conversation)} hitSlop={8}>
+                  <Icon name="trash" size={ICON_SIZES.sm} color={palette.danger} />
+                </Pressable>
+              </View>
+            ))
+        )}
+        {hasMoreConversations ? (
+          <Pressable
+            onPress={() => void handleLoadMoreConversations()}
+            disabled={loadingMoreConversations}
+            style={[styles.proposalBtn, { borderColor: palette.border, alignSelf: "center", marginTop: SPACING.sm }]}
+          >
+            <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>
+              {loadingMoreConversations ? "Loading..." : "Load older conversations"}
+            </Text>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+      </>
+    );
+  }, [conversations, historySearch, activeConvId, handleSelectConversation, handleNewConversation, openRename, handleDeleteConversation, hasMoreConversations, loadingMoreConversations, relativeTime, palette]);
+
+  // ── Render sheet: model ───────────────────────────────────────────────
+
+  const modelSheet = (
+    <BottomSheet
+      visible={modelModalOpen}
+      onClose={() => setModelModalOpen(false)}
+      title="Select AI Model"
+    >
+      {renderModelModalContent()}
+    </BottomSheet>
+  );
+
+  // ── Render sheet: history ─────────────────────────────────────────────
+
+  const historySheet = (
+    <BottomSheet
+      visible={historyModalOpen}
+      onClose={() => setHistoryModalOpen(false)}
+      title="Conversations"
+    >
+      {renderHistoryModalContent()}
+    </BottomSheet>
+  );
+
+  // ── Main return ───────────────────────────────────────────────────────
+
+  if (!targetProjectId) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
+        <ScreenHeader title="AI Assistant" onBack={handleGoBack} />
+        <EmptyState
+          icon="ai"
+          title="Select a project first"
+          description="Open a project to chat with AI, generate code, and review file proposals."
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
+      {/* ── Workspace header ── */}
+      <View
+        style={[
+          styles.aiHeader,
+          { backgroundColor: palette.bgElevated, borderBottomColor: palette.border },
+        ]}
+      >
+        {handleGoBack ? (
+          <Pressable onPress={handleGoBack} hitSlop={10} accessibilityLabel="Go back">
+            <Icon name="chevronLeft" size={ICON_SIZES.lg} color={palette.text} />
+          </Pressable>
+        ) : null}
+        <View style={styles.aiTitle}>
+          <Text numberOfLines={1} style={[TYPOGRAPHY.bodySemibold, { color: palette.text }]}>
+            NexPulse AI
+          </Text>
+          <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
+            {activeConvId ? targetProjectName : `${targetProjectName} · new chat`}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => setHistoryModalOpen(true)}
+          hitSlop={8}
+          accessibilityLabel="Conversation history"
+          style={styles.headerIcon}
+        >
+          <Icon name="chats" size={ICON_SIZES.md} color={palette.text} />
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            if (!streaming) handleNewConversation();
+          }}
+          disabled={streaming}
+          hitSlop={8}
+          accessibilityLabel="New conversation"
+          style={styles.headerIcon}
+        >
+          <Icon
+            name="plus"
+            size={ICON_SIZES.md}
+            color={streaming ? palette.textSubtle : palette.text}
+          />
+        </Pressable>
+        {renderModelChip()}
+      </View>
+
+      {/* ── Mode bar ── */}
+      {renderModeBar()}
+
+      {/* ── Conversation timeline + composer ── */}
       <KeyboardAwareComposer keyboardVerticalOffset={12}>
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={palette.accent} />
           </View>
         ) : messages.length === 0 ? (
-          <EmptyState
-            icon="ai"
-            title={`Ready in ${mode.toUpperCase()} mode`}
-            description={MODES.find((item) => item.id === mode)?.hint || "Ask anything about your workspace."}
-          />
+          renderEmptyState()
         ) : (
-          <FlatList
-            ref={listRef}
-            data={messages}
-            keyExtractor={(item, index) => item.id || `${item.role}-${index}-${item.createdAt || ""}`}
-            contentContainerStyle={styles.messageList}
-            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-            renderItem={({ item, index }) => {
-              const isUser = item.role === "user";
-              const segments = parseMessageSegments(item.content || (streaming && index === messages.length - 1 ? "..." : ""));
-              return (
-                <View
-                  style={[
-                    styles.bubble,
-                    {
-                      alignSelf: isUser ? "flex-end" : "stretch",
-                      backgroundColor: isUser ? palette.accent : palette.surface,
-                      borderColor: isUser ? palette.accent : palette.border,
-                      maxWidth: isUser ? "86%" : "100%",
-                    },
-                  ]}
-                >
-                  <View style={styles.rowBetween}>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.micro,
-                        { color: isUser ? palette.onAccent : palette.textSubtle, opacity: isUser ? 0.85 : 1 },
-                      ]}
-                    >
-                      {isUser ? "You" : item.model || "NexPulse AI"}
-                      {item.createdAt
-                        ? ` · ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                        : ""}
-                    </Text>
-                    {!isUser && item.content ? (
-                      <Pressable onPress={() => void handleCopy(item.content, String(index))} hitSlop={8}>
-                        <Icon
-                          name={copiedKey === String(index) ? "check" : "copy"}
-                          size={13}
-                          color={copiedKey === String(index) ? palette.success : palette.textMuted}
-                        />
-                      </Pressable>
-                    ) : null}
+          <View style={styles.flex}>
+            <FlatList
+              ref={listRef}
+              data={messages}
+              keyExtractor={(item, index) => item.id || `${item.role}-${index}-${item.createdAt || ""}`}
+              contentContainerStyle={styles.messageList}
+              onScroll={(event) => {
+                const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+                setAtBottom(
+                  contentOffset.y + layoutMeasurement.height >= contentSize.height - 32,
+                );
+              }}
+              scrollEventThrottle={16}
+              onContentSizeChange={() => {
+                if (atBottom) listRef.current?.scrollToEnd({ animated: true });
+              }}
+              renderItem={({ item, index }) => renderMessage(item, index)}
+              ListFooterComponent={
+                proposals.length > 0 ? (
+                  <View style={{ gap: SPACING.sm }}>
+                    {proposals.map(renderProposalCard)}
                   </View>
-                  {segments.map((segment, segmentIndex) => {
-                    if (segment.type === "code") {
-                      const copyKey = `${index}-${segmentIndex}`;
-                      return (
-                        <View
-                          key={copyKey}
-                          style={[styles.codeBlock, { backgroundColor: palette.codeBg, borderColor: palette.border }]}
-                        >
-                          <View style={[styles.codeHeader, { borderBottomColor: palette.border }]}>
-                            <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-                              {segment.language || "code"}
-                            </Text>
-                            <Pressable onPress={() => void handleCopy(segment.value, copyKey)} style={styles.copyBtn}>
-                              <Icon
-                                name={copiedKey === copyKey ? "check" : "copy"}
-                                size={13}
-                                color={copiedKey === copyKey ? palette.success : palette.textMuted}
-                              />
-                              <Text
-                                style={[
-                                  TYPOGRAPHY.micro,
-                                  { color: copiedKey === copyKey ? palette.success : palette.textMuted },
-                                ]}
-                              >
-                                {copiedKey === copyKey ? "Copied" : "Copy"}
-                              </Text>
-                            </Pressable>
-                            {targetFileId ? (
-                              <Pressable
-                                onPress={() => handleInsertIntoEditor(segment.value)}
-                                style={styles.copyBtn}
-                                accessibilityLabel="Insert code into editor"
-                              >
-                                <Icon name="enter" size={13} color={palette.accent} />
-                                <Text style={[TYPOGRAPHY.micro, { color: palette.accent }]}>Insert</Text>
-                              </Pressable>
-                            ) : null}
-                          </View>
-                          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                            <Text selectable style={[TYPOGRAPHY.mono, { color: palette.codeText, padding: SPACING.md }]}>
-                              {segment.value}
-                            </Text>
-                          </ScrollView>
-                        </View>
-                      );
-                    }
-                    return (
-                      <Text
-                        key={segmentIndex}
-                        selectable
-                        style={[TYPOGRAPHY.body, { color: isUser ? palette.onAccent : palette.text }]}
-                      >
-                        {segment.value.trim()}
-                      </Text>
-                    );
-                  })}
-                </View>
-              );
-            }}
-            ListFooterComponent={
-              proposals.length > 0 ? (
-                <View style={{ gap: SPACING.sm }}>
-                  {proposals.map(renderProposalCard)}
-                </View>
-              ) : undefined
-            }
-          />
+                ) : undefined
+              }
+            />
+            {!atBottom ? (
+              <Pressable
+                onPress={() => scrollToLatest()}
+                accessibilityRole="button"
+                accessibilityLabel="Scroll to latest message"
+                style={[
+                  styles.scrollLatest,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <Icon name="arrowDown" size={ICON_SIZES.sm} color={palette.text} />
+              </Pressable>
+            ) : null}
+          </View>
         )}
 
-        {activity.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.activityStrip}>
-            {activity.map((entry) => (
-              <View
-                key={entry.id}
-                style={[
-                  styles.activityChip,
-                  {
-                    borderColor:
-                      entry.tone === "success"
-                        ? palette.success
-                        : entry.tone === "danger"
-                          ? palette.danger
-                          : palette.border,
-                    backgroundColor: palette.surface,
-                  },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.micro, { color: palette.textMuted }]}>{entry.message}</Text>
-              </View>
-            ))}
-          </ScrollView>
-        ) : null}
+        {/* ── Activity strip ── */}
+        {renderActivityStrip()}
 
-        {statusLabel ? (
-          <View style={[styles.statusBanner, { backgroundColor: palette.surfaceSubtle }]}>
-            <ActivityIndicator size="small" color={palette.accent} />
-            <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>{statusLabel}</Text>
-          </View>
-        ) : null}
+        {/* ── Status banner ── */}
+        {renderStatusBanner()}
 
-        {usage ? (
-          <View style={[styles.usageStrip, { borderTopColor: palette.border }]}>
-            <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-              Usage: {usage.inputTokens} in / {usage.outputTokens} out · {formatCost(usage.costUsd)}
-              {usage.estimated ? " (estimated)" : ""}
-            </Text>
-          </View>
-        ) : null}
+        {/* ── Usage strip ── */}
+        {renderUsageStrip()}
 
-        {error ? (
-          <View style={[styles.errorBanner, { backgroundColor: palette.surface, borderColor: palette.danger }]}>
-            <Text style={[TYPOGRAPHY.caption, { color: palette.danger, flex: 1 }]}>{error}</Text>
-            <Pressable onPress={() => setError(null)}>
-              <Icon name="close" size={ICON_SIZES.sm} color={palette.danger} />
-            </Pressable>
-          </View>
-        ) : null}
+        {/* ── Error banner ── */}
+        {renderErrorBanner()}
 
-        {editorContext ? (
-          <View
-            style={[
-              styles.contextRow,
-              { backgroundColor: palette.bgElevated, borderTopColor: palette.border },
-            ]}
-          >            <Pressable
-              onPress={() => setContextAttached((value) => !value)}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: contextAttached }}
-              accessibilityLabel="Toggle editor context"
-              style={[
-                styles.contextChip,
-                {
-                  borderColor: contextAttached ? palette.accent : palette.border,
-                  backgroundColor: contextAttached ? palette.accentMuted : palette.surface,
-                },
-              ]}
-            >
-              <Icon
-                name="fileText"
-                size={12}
-                color={contextAttached ? palette.accent : palette.textSubtle}
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  TYPOGRAPHY.micro,
-                  { color: contextAttached ? palette.accent : palette.textSubtle, maxWidth: 200 },
-                ]}
-              >
-                {contextFilePath || "Editor context"}
-                {contextAttached ? " attached" : " off"}
-              </Text>
-              <Icon
-                name={contextAttached ? "close" : "plus"}
-                size={12}
-                color={contextAttached ? palette.accent : palette.textSubtle}
-              />
-            </Pressable>
-            <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle, flex: 1 }]}>
-              {targetProjectName}
-            </Text>
-          </View>
-        ) : null}
+        {/* ── Context row ── */}
+        {renderContextRow()}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="always"
-          style={[styles.quickActions, { borderTopColor: palette.border, backgroundColor: palette.bgElevated }]}
-          contentContainerStyle={styles.quickActionsContent}
+        {/* ── Quick actions ── */}
+        {renderQuickActions()}
+
+        {/* ── Composer ── */}
+        <View
+          style={[
+            styles.composer,
+            {
+              borderTopColor: palette.border,
+              backgroundColor: palette.bgElevated,
+              paddingBottom: keyboardVisible ? SPACING.sm : Math.max(insets.bottom, SPACING.sm),
+            },
+          ]}
         >
-          {QUICK_ACTIONS.map((action) => (
-            <Pressable
-              key={action.id}
-              onPress={() => {
-                setManualMode(action.mode);
-                setInput(action.prompt(contextLabel));
-              }}
-              accessibilityLabel={`AI action: ${action.label}`}
-              style={[styles.quickAction, { borderColor: palette.border, backgroundColor: palette.surface }]}
-            >
-              <Text style={[TYPOGRAPHY.micro, { color: palette.textMuted }]}>{action.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        <View style={[styles.composer, { borderTopColor: palette.border, backgroundColor: palette.bgElevated }]}>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -1492,199 +1967,16 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
         </View>
       </KeyboardAwareComposer>
 
-      <Modal visible={modelModalOpen} transparent animationType="slide" onRequestClose={() => setModelModalOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setModelModalOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
-            <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Select AI Model</Text>
-            <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-              Models are reported by the AI service. Availability and entitlements remain server-authoritative.
-            </Text>
-            <View style={[styles.searchRow, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-              <Icon name="search" size={ICON_SIZES.sm} color={palette.textSubtle} />
-              <TextInput
-                value={modelSearch}
-                onChangeText={setModelSearch}
-                placeholder="Search models..."
-                placeholderTextColor={palette.textSubtle}
-                style={[TYPOGRAPHY.body, { flex: 1, color: palette.text }]}
-              />
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              {(["all", "free", "favorites", "recents", "coding", "reasoning"] as ModelFilter[]).map((filter) => (
-                <Pressable
-                  key={filter}
-                  onPress={() => setModelFilter(filter)}
-                  style={[
-                    styles.filterChip,
-                    {
-                      borderColor: modelFilter === filter ? palette.accent : palette.border,
-                      backgroundColor: modelFilter === filter ? palette.accentMuted : palette.surface,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.micro,
-                      { color: modelFilter === filter ? palette.accent : palette.textMuted },
-                    ]}
-                  >
-                    {filter.charAt(0).toUpperCase() + filter.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            {providers.length > 1 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-                {["all", ...providers].map((provider) => (
-                  <Pressable
-                    key={provider}
-                    onPress={() => setProviderFilter(provider)}
-                    style={[
-                      styles.filterChip,
-                      {
-                        borderColor: providerFilter === provider ? palette.accent : palette.border,
-                        backgroundColor: providerFilter === provider ? palette.accentMuted : palette.surface,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        TYPOGRAPHY.micro,
-                        { color: providerFilter === provider ? palette.accent : palette.textMuted },
-                      ]}
-                    >
-                      {provider === "all" ? "All providers" : provider}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            ) : null}
-            <Pressable
-              onPress={() => void selectModel("")}
-              style={[
-                styles.modelRow,
-                {
-                  borderColor: selectedModel === "" ? palette.accent : palette.border,
-                  backgroundColor: selectedModel === "" ? palette.accentMuted : palette.surface,
-                },
-              ]}
-            >
-              <View style={styles.flex}>
-                <Text style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>Default model</Text>
-                <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>The model the service picks</Text>
-              </View>
-              {selectedModel === "" ? (
-                <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
-              ) : null}
-            </Pressable>
-            <ScrollView style={{ maxHeight: 360 }}>
-              {filteredModels.length === 0 ? (
-                <Text style={[TYPOGRAPHY.body, { color: palette.textMuted, padding: SPACING.md }]}>
-                  No models match these filters. The AI service may not have reported a catalogue.
-                </Text>
-              ) : (
-                filteredModels.map((model) => {
-                  const selected = model.id === selectedModel;
-                  return (
-                    <View
-                      key={model.id}
-                      style={[
-                        styles.modelRow,
-                        {
-                          borderColor: selected ? palette.accent : palette.border,
-                          backgroundColor: selected ? palette.accentMuted : palette.surface,
-                        },
-                      ]}
-                    >
-                      <Pressable style={styles.flex} onPress={() => void selectModel(model.id)}>
-                        <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
-                          {model.name}
-                        </Text>
-                        <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-                          {model.provider || "unknown provider"}
-                          {model.contextLength ? ` · ${Math.round(model.contextLength / 1000)}K context` : ""}
-                          {isFreeModel(model) ? " · free tier" : ""}
-                        </Text>
-                      </Pressable>
-                      <Pressable onPress={() => void toggleModelFavorite(model.id)} hitSlop={8}>
-                        <Icon
-                          name="star"
-                          size={ICON_SIZES.md}
-                          color={modelFavorites.includes(model.id) ? palette.warning : palette.textSubtle}
-                          fill={modelFavorites.includes(model.id) ? palette.warning : "none"}
-                        />
-                      </Pressable>
-                      {selected ? (
-                        <Icon name="checkCircle" size={ICON_SIZES.md} color={palette.accent} />
-                      ) : null}
-                    </View>
-                  );
-                })
-              )}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
+      {historySheet}
+      {modelSheet}
 
-      <Modal visible={historyModalOpen} transparent animationType="slide" onRequestClose={() => setHistoryModalOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setHistoryModalOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
-            <View style={styles.rowBetween}>
-              <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Conversations</Text>
-              <Pressable onPress={handleNewConversation} style={[styles.headerPill, { borderColor: palette.accent }]}>
-                <Icon name="plus" size={ICON_SIZES.sm} color={palette.accent} />
-                <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>New</Text>
-              </Pressable>
-            </View>
-            <ScrollView style={{ maxHeight: 400 }}>
-              {conversations.length === 0 ? (
-                <Text style={[TYPOGRAPHY.body, { color: palette.textMuted }]}>No conversations yet.</Text>
-              ) : (
-                conversations.map((conversation) => (
-                  <View
-                    key={conversation.id}
-                    style={[
-                      styles.modelRow,
-                      {
-                        borderColor: conversation.id === activeConvId ? palette.accent : palette.border,
-                        backgroundColor: palette.surface,
-                      },
-                    ]}
-                  >
-                    <Pressable style={styles.flex} onPress={() => void handleSelectConversation(conversation)}>
-                      <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: palette.text }]}>
-                        {conversation.title || "Untitled conversation"}
-                      </Text>
-                      <Text style={[TYPOGRAPHY.micro, { color: palette.textSubtle }]}>
-                        {String(conversation.mode || "ask").toUpperCase()}
-                      </Text>
-                    </Pressable>
-                    <Pressable onPress={() => openRename(conversation)} hitSlop={8}>
-                      <Icon name="pencil" size={ICON_SIZES.sm} color={palette.textMuted} />
-                    </Pressable>
-                    <Pressable onPress={() => handleDeleteConversation(conversation)} hitSlop={8}>
-                      <Icon name="trash" size={ICON_SIZES.sm} color={palette.danger} />
-                    </Pressable>
-                  </View>
-                ))
-              )}
-              {hasMoreConversations ? (
-                <Pressable
-                  onPress={() => void handleLoadMoreConversations()}
-                  disabled={loadingMoreConversations}
-                  style={[styles.proposalBtn, { borderColor: palette.border, alignSelf: "center", marginTop: SPACING.sm }]}
-                >
-                  <Text style={[TYPOGRAPHY.caption, { color: palette.accent }]}>
-                    {loadingMoreConversations ? "Loading..." : "Load older conversations"}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
-
-      <Modal visible={Boolean(renameTarget)} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}>
+      {renameTarget ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRenameTarget(null)}
+        >
         <View style={styles.centeredBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: palette.bgElevated, borderColor: palette.border }]}>
             <Text style={[TYPOGRAPHY.subtitle, { color: palette.text }]}>Rename Conversation</Text>
@@ -1715,10 +2007,13 @@ export function AiAssistantScreen({ projectId, projectName, activeFileId }: Prop
             </View>
           </View>
         </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }
+
+// ── Styles ──────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
@@ -1735,6 +2030,45 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
+  aiHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  aiTitle: {
+    flex: 1,
+  },
+  aiMark: {
+    width: 30,
+    height: 30,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerIcon: { padding: 4 },
+  historySearch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.sm,
+    minHeight: 38,
+  },
+  modelChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    maxWidth: 130,
+  },
   modeBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1742,13 +2076,20 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  modeRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingRight: SPACING.md },
+  modeWrap: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: SPACING.sm,
+  },
   modeChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     paddingHorizontal: SPACING.md,
     paddingVertical: 5,
+    minHeight: 30,
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
@@ -1763,27 +2104,52 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     gap: SPACING.md,
   },
+  aiEmpty: {
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: SPACING.xl,
+  },
+  aiEmptyMark: {
+    width: 64,
+    height: 64,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  aiSuggestions: {
+    alignSelf: "stretch",
+    gap: SPACING.sm,
+    marginTop: SPACING.xl,
+  },
+  aiSuggestion: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    minHeight: 44,
+  },
+  scrollLatest: {
+    position: "absolute",
+    right: SPACING.lg,
+    bottom: SPACING.md,
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   bubble: {
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     padding: SPACING.md,
     gap: SPACING.sm,
   },
-  codeBlock: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    overflow: "hidden",
-    marginTop: 4,
-  },
-  codeHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  copyBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
   proposalCard: {
     borderRadius: RADIUS.lg,
     borderWidth: 1,
@@ -1828,7 +2194,7 @@ const styles = StyleSheet.create({
     minWidth: 70,
     alignItems: "center",
   },
-  activityStrip: { maxHeight: 34, paddingHorizontal: SPACING.lg },
+  activityStrip: { maxHeight: 34, paddingHorizontal: SPACING.lg, flexGrow: 0 },
   activityChip: {
     paddingHorizontal: SPACING.sm,
     paddingVertical: 4,
@@ -1884,7 +2250,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     maxWidth: "78%",
   },
-  quickActions: { borderTopWidth: StyleSheet.hairlineWidth },
+  quickActions: { borderTopWidth: StyleSheet.hairlineWidth, flexGrow: 0, maxHeight: 40 },
   quickActionsContent: {
     gap: SPACING.xs,
     paddingHorizontal: SPACING.lg,

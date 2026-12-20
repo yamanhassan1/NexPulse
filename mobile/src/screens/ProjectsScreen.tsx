@@ -12,11 +12,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import type { TabNavigation, TabRoute } from "../navigation/types";
 import { useTheme } from "../contexts/ThemeContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { createProject, deleteProject, toggleProjectStar } from "../services/projectService";
 import { EmptyState } from "../components/EmptyState";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { Chip } from "../components/Chip";
 import { Icon } from "../components/icons";
 import { NexPulseLogo } from "../components/NexPulseLogo";
 import { FONTS, ICON_SIZES, RADIUS, SPACING, TYPOGRAPHY } from "../theme/tokens";
@@ -32,8 +34,8 @@ export function ProjectsScreen() {
     setActiveProject,
     recordActivity,
   } = useWorkspace();
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const navigation = useNavigation<TabNavigation<"ProjectsTab">>();
+  const route = useRoute<TabRoute<"ProjectsTab">>();
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "starred">("all");
@@ -173,38 +175,18 @@ export function ProjectsScreen() {
 
         <View style={styles.chipsRow}>
           {(["all", "starred"] as const).map((item) => (
-            <Pressable
+            <Chip
               key={item}
+              label={item === "all" ? "All" : "Starred"}
+              active={filter === item}
               onPress={() => setFilter(item)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: filter === item ? palette.accentMuted : palette.surface,
-                  borderColor: filter === item ? palette.accent : palette.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  { color: filter === item ? palette.accent : palette.textMuted },
-                ]}
-              >
-                {item === "all" ? "All" : "Starred"}
-              </Text>
-            </Pressable>
+            />
           ))}
-          <Pressable
+          <View style={{ flex: 1 }} />
+          <Chip
+            label={`Sort: ${sortBy === "recent" ? "Recent" : "A–Z"}`}
             onPress={() => setSortBy((s) => (s === "recent" ? "name" : "recent"))}
-            style={[
-              styles.chip,
-              { backgroundColor: palette.surface, borderColor: palette.border, marginLeft: "auto" },
-            ]}
-          >
-            <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
-              Sort: {sortBy === "recent" ? "Recent" : "A–Z"}
-            </Text>
-          </Pressable>
+          />
         </View>
       </View>
 
