@@ -20,8 +20,13 @@ import {
 } from "../../shared/src/http/gracefulShutdown.js";
 import redis, { closeRedis, isRedisReady } from "../../shared/src/redis/redis.js";
 import { createObservabilityMiddleware } from "../../shared/src/http/observability.js";
+import { isTerminalEnabled } from "../../shared/src/terminal/terminalAvailability.js";
 
 const port = process.env.PORT || 8000;
+// Render routes traffic to $PORT; the bind address stays configurable.
+// 0.0.0.0 preserves the previous all-interfaces behavior of app.listen(port).
+const host = (process.env.HOST || "0.0.0.0").trim();
+const terminalEnabled = isTerminalEnabled();
 const allowedOrigins = (() => {
   const configured = (process.env.FRONTEND_URL || "http://localhost:5173")
     .split(",")
@@ -120,6 +125,10 @@ app.use(
   "/socket.io",
   protect,
   (req, res) => {
+    if (!terminalEnabled) {
+      // No terminal sandbox in this deployment (it needs Docker).
+      return res.status(503).json({ message: "Terminal is not available in this deployment." });
+    }
     const target = new URL(terminalService);
     // The gateway has already validated the client origin. The internal
     // terminal service only allows frontend origins, so forward the request
@@ -179,8 +188,8 @@ app.use((req, res) => {
 
 app.use(createErrorHandler("gateway"));
 
-const server = app.listen(port, () => {
-  console.log(`gateway running at ${port}`);
+const server = app.listen(port, host, () => {
+  console.log(`gateway running at ${host}:${port}`);
 });
 
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -191,6 +200,14 @@ server.on("upgrade", async (req, socket, head) => {
   socket.on("error", () => {});
   if (!req.url?.startsWith("/socket.io")) {
     socket.destroy();
+    return;
+  }
+  if (!terminalEnabled) {
+    if (!socket.destroyed) {
+      socket.end(
+        "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+      );
+    }
     return;
   }
 

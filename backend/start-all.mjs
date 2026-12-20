@@ -2,22 +2,16 @@ import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServiceSupervisor, readSupervisorConfig } from "./serviceSupervisor.mjs";
+import { buildServicePlan } from "./servicePlan.mjs";
+import { isTerminalEnabled } from "./shared/src/terminal/terminalAvailability.js";
 
 const BACKEND_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-const SERVICES = [
-  { name: "auth", dir: path.join(BACKEND_DIR, "services", "auth"), readyUrl: "http://127.0.0.1:8001/ready" },
-  { name: "file", dir: path.join(BACKEND_DIR, "services", "file"), readyUrl: "http://127.0.0.1:8003/ready" },
-  { name: "project", dir: path.join(BACKEND_DIR, "services", "project"), readyUrl: "http://127.0.0.1:8002/ready" },
-  { name: "ai", dir: path.join(BACKEND_DIR, "services", "ai"), readyUrl: "http://127.0.0.1:8004/ready" },
-  { name: "terminal", dir: path.join(BACKEND_DIR, "services", "terminal"), readyUrl: "http://127.0.0.1:8005/ready" },
-];
-
-const GATEWAY = {
-  name: "gateway",
-  dir: path.join(BACKEND_DIR, "gateway"),
-  readyUrl: "http://127.0.0.1:8000/ready",
-};
+// The terminal sandbox needs Docker; hosted deployments disable it with
+// NEXPULSE_TERMINAL_ENABLED=false and then skip its image build and process.
+const terminalEnabled = isTerminalEnabled();
+const { services: SERVICES, gateway: GATEWAY, requiresTerminalImage } =
+  buildServicePlan({ terminalEnabled, backendDir: BACKEND_DIR });
 
 const buildTerminalImage = () => {
   const image = process.env.NEXPULSE_TERMINAL_IMAGE || "nexpulse-terminal:dev";
@@ -36,6 +30,16 @@ const buildTerminalImage = () => {
   if (result.status !== 0) {
     throw new Error(`Terminal sandbox image build failed with exit code ${result.status}`);
   }
+};
+
+const buildTerminalImageIfNeeded = () => {
+  if (!requiresTerminalImage) {
+    console.log(
+      "[start-all] Terminal disabled (NEXPULSE_TERMINAL_ENABLED=false); skipping sandbox image build",
+    );
+    return;
+  }
+  buildTerminalImage();
 };
 
 const spawnService = (service, { detached }) => {
@@ -92,9 +96,12 @@ const main = async () => {
       config,
     });
 
-    buildTerminalImage();
+    buildTerminalImageIfNeeded();
     await supervisor.start();
-    console.log("[start-all] All NexPulse backend services are ready (gateway:8000, auth:8001, project:8002, file:8003, AI:8004, terminal:8005).");
+    const terminalNote = requiresTerminalImage ? "terminal:8005" : "terminal disabled";
+    console.log(
+      `[start-all] All NexPulse backend services are ready (gateway:8000, auth:8001, project:8002, file:8003, AI:8004, ${terminalNote}).`,
+    );
 
     stopRequest = await supervisor.waitForStop();
     const exitCode = await supervisor.shutdown(stopRequest.exitCode);
